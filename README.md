@@ -1,5 +1,7 @@
 # Mungge
 
+**한국어** · [English](README.en.md)
+
 <img src="frontend/public/favicon.svg" alt="" width="64" height="64">
 
 Mungge는 내 PC나 NAS에 있는 만화·웹툰 파일을 정리하고 브라우저에서 읽는 개인 서재 서버입니다. 파일이 들어 있는 폴더를 연결하면 작품과 회차를 등록하고, PC와 모바일에서 같은 계정으로 읽던 위치를 이어갈 수 있습니다.
