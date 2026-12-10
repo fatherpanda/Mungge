@@ -119,6 +119,7 @@
   --text-base: 1rem;     /* 16px — 페이지 섹션 제목, 대시보드 헤더 */
   --text-lg: 1.125rem;   /* 18px — KPI 수치, 스토리지 용량 */
   --text-xl: 1.25rem;    /* 20px — 시리즈 상세 타이틀 */
+  --text-2xl: 1.5rem;    /* 24px — 히어로 / 시리즈 상세 대형 타이틀 */
 
   --leading-tight: 1.25;
   --leading-snug: 1.375;

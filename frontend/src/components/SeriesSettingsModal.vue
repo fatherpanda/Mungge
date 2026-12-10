@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import type { PageEffect, PageSize, ReadDirection, ResolvedReaderSettings } from '@/types/models'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const props = withDefaults(
   defineProps<{
@@ -66,15 +67,13 @@ watch(
   { immediate: true, deep: true },
 )
 
-function handleKeydown(event: KeyboardEvent): void {
-  if (props.open && event.key === 'Escape') {
-    event.preventDefault()
-    emit('close')
-  }
-}
+const dialogRef = ref<HTMLElement | null>(null)
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
+useModalFocusTrap({
+  containerRef: dialogRef,
+  isOpen: () => props.open,
+  onEscape: () => emit('close'),
+})
 
 function handleSave(): void {
   const payload: Partial<ResolvedReaderSettings> = {
@@ -105,6 +104,7 @@ function handleSave(): void {
       />
 
       <div
+        ref="dialogRef"
         class="relative w-full max-w-[var(--modal-max-width)] rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--text-xs)] text-[var(--foreground)]"
       >
         <!-- Header -->

@@ -46,6 +46,10 @@ export interface SeriesQueryParams {
   smartFilterId?: number
 }
 
+export interface RequestOptions {
+  signal?: AbortSignal
+}
+
 export interface ProgressUpdatePayload {
   currentPage: number
   totalPages: number
@@ -53,13 +57,17 @@ export interface ProgressUpdatePayload {
   expectedRevision: number
 }
 
-export async function getDashboard(): Promise<DashboardResponse> {
-  const { data } = await apiClient.get<DashboardResponse>('/dashboard')
+export async function getDashboard(options?: RequestOptions): Promise<DashboardResponse> {
+  const { data } = await apiClient.get<DashboardResponse>('/dashboard', {
+    signal: options?.signal,
+  })
   return data
 }
 
-export async function getLibraries(): Promise<Library[]> {
-  const { data } = await apiClient.get<Library[]>('/libraries')
+export async function getLibraries(options?: RequestOptions): Promise<Library[]> {
+  const { data } = await apiClient.get<Library[]>('/libraries', {
+    signal: options?.signal,
+  })
   return data
 }
 
@@ -89,7 +97,10 @@ export async function previewSourceCleanup(libraryId: number | null, watchPaths:
   return data
 }
 
-export async function getSeriesList(params?: SeriesQueryParams): Promise<Series[]> {
+export async function getSeriesList(
+  params?: SeriesQueryParams,
+  options?: RequestOptions,
+): Promise<Series[]> {
   const serializedParams = params
     ? {
         libraryId: params.libraryId,
@@ -103,22 +114,37 @@ export async function getSeriesList(params?: SeriesQueryParams): Promise<Series[
         smartFilterId: params.smartFilterId,
       }
     : undefined
-  const { data } = await apiClient.get<Series[]>('/series', { params: serializedParams })
+  const { data } = await apiClient.get<Series[]>('/series', {
+    params: serializedParams,
+    signal: options?.signal,
+  })
   return data
 }
 
-export async function getSeriesDetail(id: number): Promise<SeriesDetailResponse> {
-  const { data } = await apiClient.get<SeriesDetailResponse>(`/series/${id}`)
+export async function getSeriesDetail(
+  id: number,
+  options?: RequestOptions,
+): Promise<SeriesDetailResponse> {
+  const { data } = await apiClient.get<SeriesDetailResponse>(`/series/${id}`, {
+    signal: options?.signal,
+  })
   return data
 }
 
-export async function getChapter(chapterId: number): Promise<Chapter> {
-  const { data } = await apiClient.get<Chapter>(`/chapters/${chapterId}`)
+export async function getChapter(chapterId: number, options?: RequestOptions): Promise<Chapter> {
+  const { data } = await apiClient.get<Chapter>(`/chapters/${chapterId}`, {
+    signal: options?.signal,
+  })
   return data
 }
 
-export async function getChapterPages(chapterId: number): Promise<ChapterPage[]> {
-  const { data } = await apiClient.get<ChapterPage[]>(`/chapters/${chapterId}/pages`)
+export async function getChapterPages(
+  chapterId: number,
+  options?: RequestOptions,
+): Promise<ChapterPage[]> {
+  const { data } = await apiClient.get<ChapterPage[]>(`/chapters/${chapterId}/pages`, {
+    signal: options?.signal,
+  })
   return data
 }
 
@@ -223,8 +249,13 @@ export async function getWantToReadList(): Promise<Series[]> {
   return data
 }
 
-export async function getWantToReadStatus(seriesId: number): Promise<boolean> {
-  const { data } = await apiClient.get<{ wantToRead: boolean }>(`/want-to-read/${seriesId}/status`)
+export async function getWantToReadStatus(
+  seriesId: number,
+  options?: RequestOptions,
+): Promise<boolean> {
+  const { data } = await apiClient.get<{ wantToRead: boolean }>(`/want-to-read/${seriesId}/status`, {
+    signal: options?.signal,
+  })
   return data.wantToRead
 }
 
@@ -247,9 +278,13 @@ export interface PageBookmark {
   createdAt: string
 }
 
-export async function getBookmarks(chapterId?: number): Promise<PageBookmark[]> {
+export async function getBookmarks(
+  chapterId?: number,
+  options?: RequestOptions,
+): Promise<PageBookmark[]> {
   const { data } = await apiClient.get<PageBookmark[]>('/bookmarks', {
     params: chapterId ? { chapterId } : undefined,
+    signal: options?.signal,
   })
   return data
 }
@@ -351,8 +386,13 @@ export async function createReadingList(payload: {
   return data
 }
 
-export async function getReadingListDetail(id: number): Promise<ReadingListDetail> {
-  const { data } = await apiClient.get<ReadingListDetail>(`/reading-lists/${id}`)
+export async function getReadingListDetail(
+  id: number,
+  options?: RequestOptions,
+): Promise<ReadingListDetail> {
+  const { data } = await apiClient.get<ReadingListDetail>(`/reading-lists/${id}`, {
+    signal: options?.signal,
+  })
   return data
 }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type {
   PageEffect,
   PageSize,
@@ -56,6 +57,13 @@ const isWebtoonMode = computed(() => props.settings.readDirection === 'TB')
 const showFirstPageSingle = computed(() => !isWebtoonMode.value && props.settings.pageSize === 2)
 const webtoonMarginDraft = ref<number | null>(null)
 const webtoonSideMargin = computed(() => webtoonMarginDraft.value ?? props.settings.webtoonSideMargin)
+const dialogRef = ref<HTMLElement | null>(null)
+
+useModalFocusTrap({
+  containerRef: dialogRef,
+  isOpen: () => props.open,
+  onEscape: () => emit('close'),
+})
 
 function scopeLabel(scope: ReaderScopeType): string {
   if (scope === 'CHAPTER') return '이 권에만 저장'
@@ -116,6 +124,7 @@ function onWebtoonSliderChange(event: Event): void {
     />
 
     <div
+      ref="dialogRef"
       class="relative w-full max-w-[var(--modal-max-width)] rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] text-[var(--reader-text)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--text-xs)] max-h-[90vh] overflow-y-auto"
     >
       <!-- Header -->

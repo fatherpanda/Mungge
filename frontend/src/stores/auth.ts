@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import * as authApi from '@/api/auth'
 import type { LoginPayload, SetupAdminPayload } from '@/api/auth'
+import { useLibraryStore } from '@/stores/library'
 import type { LibraryViewMode, User } from '@/types/models'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -95,6 +96,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearSession(): void {
     user.value = null
+    useLibraryStore().reset()
   }
 
   return {

@@ -1,0 +1,192 @@
+import { AxiosError } from 'axios'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as libraryApi from '@/api/library'
+import { getTitleIndexLabel, useLibraryStore } from '@/stores/library'
+import type { DashboardResponse, Library, Series } from '@/types/models'
+
+vi.mock('@/api/library', () => ({
+  getDashboard: vi.fn(),
+  getLibraries: vi.fn(),
+  getSeriesList: vi.fn(),
+  getSmartFilters: vi.fn(),
+  createLibrary: vi.fn(),
+  updateLibrary: vi.fn(),
+  deleteLibrary: vi.fn(),
+  scanLibrary: vi.fn(),
+}))
+
+function makeSeries(overrides: Partial<Series> = {}): Series {
+  return {
+    id: 1,
+    libraryId: 1,
+    title: '기본 작품',
+    sortTitle: '기본 작품',
+    titleLocked: false,
+    coverLocked: false,
+    localizedTitle: null,
+    summary: null,
+    author: null,
+    artist: null,
+    publisher: null,
+    publicationStatus: 'ONGOING',
+    ageRating: 'EVERYONE',
+    coverPath: null,
+    totalPages: 100,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeLibrary(overrides: Partial<Library> = {}): Library {
+  return {
+    id: 1,
+    name: '만화',
+    type: 'MANGA',
+    groupingMode: 'AUTO_SERIES',
+    defaultStorageType: 'LOCAL',
+    watchPath: '/manga',
+    deleteSourceAfterIngest: false,
+    createdAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+describe('getTitleIndexLabel', () => {
+  it('extracts Hangul initial consonants', () => {
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '가나다' }))).toBe('ㄱ')
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '쌍둥이' }))).toBe('ㅆ')
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '하늘' }))).toBe('ㅎ')
+  })
+
+  it('extracts uppercase Latin letters and falls back to # for digits/symbols', () => {
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: 'berserk' }))).toBe('B')
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: 'Zelda' }))).toBe('Z')
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '100인의 영웅' }))).toBe('#')
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '!느낌표' }))).toBe('#')
+  })
+
+  it('falls back to title when sortTitle is blank', () => {
+    expect(getTitleIndexLabel(makeSeries({ sortTitle: '   ', title: '나루토' }))).toBe('ㄴ')
+  })
+})
+
+describe('useLibraryStore', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('tracks dashboardLoading, librariesLoading, and seriesLoading independently with loading computed getter', async () => {
+    const store = useLibraryStore()
+    let resolveDashboard!: (value: DashboardResponse) => void
+    let resolveLibraries!: (value: Library[]) => void
+    let resolveSeries!: (value: Series[]) => void
+
+    vi.mocked(libraryApi.getDashboard).mockImplementation(
+      () => new Promise<DashboardResponse>((resolve) => { resolveDashboard = resolve }),
+    )
+    vi.mocked(libraryApi.getLibraries).mockImplementation(
+      () => new Promise<Library[]>((resolve) => { resolveLibraries = resolve }),
+    )
+    vi.mocked(libraryApi.getSeriesList).mockImplementation(
+      () => new Promise<Series[]>((resolve) => { resolveSeries = resolve }),
+    )
+
+    const pDash = store.fetchDashboard()
+    const pLibs = store.fetchLibraries()
+    const pSeries = store.fetchSeries()
+
+    expect(store.dashboardLoading).toBe(true)
+    expect(store.librariesLoading).toBe(true)
+    expect(store.seriesLoading).toBe(true)
+    expect(store.loading).toBe(true)
+
+    resolveDashboard({ onDeck: [], recentlyAdded: [], recentlyUpdated: [] })
+    await pDash
+    expect(store.dashboardLoading).toBe(false)
+    expect(store.librariesLoading).toBe(true)
+    expect(store.seriesLoading).toBe(true)
+    expect(store.loading).toBe(true)
+
+    resolveLibraries([makeLibrary()])
+    await pLibs
+    expect(store.librariesLoading).toBe(false)
+    expect(store.seriesLoading).toBe(true)
+    expect(store.loading).toBe(true)
+
+    resolveSeries([makeSeries()])
+    await pSeries
+    expect(store.seriesLoading).toBe(false)
+    expect(store.loading).toBe(false)
+  })
+
+  it('aborts previous fetchSeries request and ignores CanceledError', async () => {
+    const store = useLibraryStore()
+    const signals: Array<AbortSignal | undefined> = []
+    let rejectFirst!: (reason?: unknown) => void
+    let resolveSecond!: (value: Series[]) => void
+
+    vi.mocked(libraryApi.getSeriesList)
+      .mockImplementationOnce((_params, options) => {
+        signals.push(options?.signal)
+        return new Promise<Series[]>((_resolve, reject) => { rejectFirst = reject })
+      })
+      .mockImplementationOnce((_params, options) => {
+        signals.push(options?.signal)
+        return new Promise<Series[]>((resolve) => { resolveSecond = resolve })
+      })
+
+    const firstPromise = store.fetchSeries()
+    const secondPromise = store.fetchSeries()
+
+    expect(signals[0]?.aborted).toBe(true)
+    expect(signals[1]?.aborted).toBe(false)
+
+    rejectFirst(new AxiosError('canceled', 'ERR_CANCELED'))
+    await expect(firstPromise).resolves.toEqual([])
+    expect(store.seriesLoading).toBe(true)
+
+    const expected = [makeSeries({ id: 2, title: '최신 결과', sortTitle: '최신 결과' })]
+    resolveSecond(expected)
+    await expect(secondPromise).resolves.toEqual(expected)
+    expect(store.seriesList).toEqual(expected)
+    expect(store.seriesLoading).toBe(false)
+  })
+
+  it('resets state, filters, and loading flags cleanly', () => {
+    const store = useLibraryStore()
+    store.dashboard = {
+      onDeck: [],
+      recentlyAdded: [makeSeries()],
+      recentlyUpdated: [],
+    }
+    store.libraries = [makeLibrary()]
+    store.seriesList = [makeSeries()]
+    store.activeLibraryId = 1
+    store.searchQuery = '검색어'
+    store.cacheOnly = true
+    store.readStatus = 'READING'
+    store.sortBy = 'recent'
+    store.dashboardLoading = true
+    store.librariesLoading = true
+    store.seriesLoading = true
+
+    store.reset()
+
+    expect(store.dashboard).toEqual({ onDeck: [], recentlyAdded: [], recentlyUpdated: [] })
+    expect(store.libraries).toEqual([])
+    expect(store.seriesList).toEqual([])
+    expect(store.smartFilters).toEqual([])
+    expect(store.activeLibraryId).toBeNull()
+    expect(store.searchQuery).toBe('')
+    expect(store.cacheOnly).toBe(false)
+    expect(store.readStatus).toBe('ALL')
+    expect(store.sortBy).toBe('title')
+    expect(store.dashboardLoading).toBe(false)
+    expect(store.librariesLoading).toBe(false)
+    expect(store.seriesLoading).toBe(false)
+    expect(store.loading).toBe(false)
+  })
+})

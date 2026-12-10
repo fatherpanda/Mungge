@@ -95,8 +95,13 @@ function handleTitleClick(): void {
   >
     <!-- Cover Area (2:3 Fixed Ratio) -->
     <div
+      role="button"
+      tabindex="0"
+      :aria-label="selectable ? `${series.title} 선택 전환` : `${series.title} 열기`"
       class="relative cover-ratio w-full overflow-hidden bg-[var(--bg-subtle)] cursor-pointer"
       @click="handleCoverClick"
+      @keydown.enter.prevent="handleCoverClick"
+      @keydown.space.prevent="handleCoverClick"
     >
       <img
         v-if="coverUrl"
@@ -134,6 +139,8 @@ function handleTitleClick(): void {
             : 'bg-black/65 border-white/50 text-transparent hover:border-white'
         "
         @click.stop="emit('toggle-select', series.id)"
+        @keydown.enter.stop
+        @keydown.space.stop
       >
         ✓
       </button>
@@ -147,7 +154,7 @@ function handleTitleClick(): void {
           낱권
         </span>
         <span
-          class="w-6 h-6 rounded-[var(--radius-sm)] flex items-center justify-center bg-black/65 backdrop-blur-xs border border-white/15"
+          class="w-6 h-6 rounded-[var(--radius-sm)] flex items-center justify-center bg-black/75 border border-white/15"
           :title="cloudSyncTitle"
           :aria-label="cloudSyncTitle"
         >
@@ -190,8 +197,8 @@ function handleTitleClick(): void {
       </div>
     </div>
 
-    <!-- Meta Area (Title Only) -->
-    <div :class="variant === 'compact' ? 'p-2.5' : 'p-3'">
+    <!-- Meta Area -->
+    <div v-if="variant === 'compact'" class="p-2.5">
       <button
         type="button"
         class="block w-full truncate text-center text-[var(--text-xs)] font-semibold text-[var(--foreground)] hover:text-[var(--link)]"
@@ -200,6 +207,49 @@ function handleTitleClick(): void {
       >
         {{ series.title }}
       </button>
+    </div>
+
+    <div v-else class="p-3 flex-1 flex flex-col gap-1.5">
+      <button
+        type="button"
+        class="block w-full truncate text-left text-[var(--text-xs)] font-semibold text-[var(--foreground)] hover:text-[var(--link)]"
+        :title="series.title"
+        @click="handleTitleClick"
+      >
+        {{ series.title }}
+      </button>
+
+      <div
+        v-if="subtitle || progressText"
+        class="flex items-center justify-between gap-2 text-[var(--text-2xs)] text-[var(--muted-foreground)]"
+      >
+        <span v-if="subtitle" class="truncate min-w-0" :title="subtitle">
+          {{ subtitle }}
+        </span>
+        <span v-if="progressText" class="shrink-0 tabular-nums">
+          {{ progressText }}
+        </span>
+      </div>
+
+      <div
+        v-if="settingSummary || actionLabel"
+        class="mt-auto pt-1.5 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[var(--text-2xs)]"
+      >
+        <span
+          class="truncate min-w-0 text-[var(--muted-foreground)]"
+          :title="settingSummary || undefined"
+        >
+          {{ settingSummary }}
+        </span>
+        <button
+          v-if="actionLabel"
+          type="button"
+          class="shrink-0 font-medium text-[var(--link)] hover:text-[var(--link-hover)]"
+          @click="handleCoverClick"
+        >
+          {{ actionLabel }}
+        </button>
+      </div>
     </div>
   </article>
 </template>

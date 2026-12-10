@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SeriesSettingsModal from '@/components/SeriesSettingsModal.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
+import SeriesMetadataModal from '@/components/series/SeriesMetadataModal.vue'
+import SeriesCollectionModal from '@/components/series/SeriesCollectionModal.vue'
+import SeriesReadingListModal from '@/components/series/SeriesReadingListModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import {
   addReadingListItems,
@@ -29,11 +33,13 @@ import {
   updateSeries,
   type CollectionItem,
   type ReadingListSummary,
+  type SeriesUpdatePayload,
 } from '@/api/library'
 import { deleteReaderSettings, saveReaderSettings } from '@/api/reader'
 import { useChapterDownloadPolling } from '@/composables/useChapterDownloadPolling'
 import { useAuthStore } from '@/stores/auth'
-import type { AgeRating, Chapter, PublicationStatus, ResolvedReaderSettings, Series, Volume } from '@/types/models'
+import { isRequestCanceled } from '@/utils/error'
+import type { Chapter, PublicationStatus, ResolvedReaderSettings, Series, Volume } from '@/types/models'
 
 const DETAIL_VIEW_KEY = 'manhwa-cloud-detail-view'
 
@@ -59,10 +65,8 @@ const pinDownloadPolling = useChapterDownloadPolling()
 const isWantToRead = ref(false)
 const collections = ref<CollectionItem[]>([])
 const showCollectionModal = ref(false)
-const newCollectionName = ref('')
 const readingLists = ref<ReadingListSummary[]>([])
 const readingListTarget = ref<{ type: 'series' } | { type: 'chapter'; chapter: Chapter } | null>(null)
-const newReadingListName = ref('')
 const loadingReadingLists = ref(false)
 const savingReadingList = ref(false)
 const batchReadBusy = ref(false)
@@ -73,32 +77,21 @@ const savingMetadata = ref(false)
 const deleteTarget = ref<{ type: 'series' } | { type: 'chapter'; chapter: Chapter } | null>(null)
 const deleteRemoteFiles = ref(false)
 const deletingItem = ref(false)
-const editForm = reactive<{
-  title: string
-  titleLocked: boolean
-  coverLocked: boolean
-  sortTitle: string
-  localizedTitle: string
-  author: string
-  artist: string
-  publisher: string
-  publicationStatus: PublicationStatus
-  ageRating: AgeRating
-  tagsText: string
-  summary: string
-}>({
-  title: '',
-  titleLocked: false,
-  coverLocked: false,
-  sortTitle: '',
-  localizedTitle: '',
-  author: '',
-  artist: '',
-  publisher: '',
-  publicationStatus: 'ONGOING',
-  ageRating: 'EVERYONE',
-  tagsText: '',
-  summary: '',
+let detailAbortController: AbortController | null = null
+let detailRequestSeq = 0
+
+const readingListTargetLabel = computed(() => {
+  if (!readingListTarget.value || !series.value) return ''
+  return readingListTarget.value.type === 'series'
+    ? `${series.value.title} (전체 화)`
+    : readingListTarget.value.chapter.title
+})
+
+const deleteModalTitle = computed(() => {
+  if (!deleteTarget.value || !series.value) return ''
+  return deleteTarget.value.type === 'series'
+    ? `"${series.value.title}" 작품을 삭제하시겠습니까?`
+    : `"${deleteTarget.value.chapter.title}" 챕터를 삭제하시겠습니까?`
 })
 
 const seriesId = computed(() => Number(route.params.id))
@@ -383,7 +376,7 @@ function openChapter(chapter: Chapter): void {
 }
 
 async function toggleChapterPin(chapter: Chapter): Promise<void> {
-  if (pinningChapterId.value === chapter.id) return
+  if (!authStore.isAdmin || pinningChapterId.value === chapter.id) return
   pinningChapterId.value = chapter.id
   errorMessage.value = null
   const nextPinned = !chapter.isPinned
@@ -419,24 +412,33 @@ function getHardIconTitle(chapter: Chapter): string {
 
 async function loadDetail(silent = false): Promise<void> {
   if (!Number.isFinite(seriesId.value)) return
+  detailAbortController?.abort()
+  const controller = new AbortController()
+  detailAbortController = controller
+  const seq = ++detailRequestSeq
   if (!silent) {
     loading.value = true
   }
   errorMessage.value = null
   try {
     const [data, wantStatus] = await Promise.all([
-      getSeriesDetail(seriesId.value),
-      getWantToReadStatus(seriesId.value).catch(() => false),
+      getSeriesDetail(seriesId.value, { signal: controller.signal }),
+      getWantToReadStatus(seriesId.value, { signal: controller.signal }).catch(() => false),
     ])
+    if (seq !== detailRequestSeq || controller.signal.aborted) return
     series.value = data.series
     volumes.value = data.volumes
     chapters.value = data.chapters
     seriesSettings.value = data.settings ?? {}
     isWantToRead.value = wantStatus
-  } catch {
+  } catch (err) {
+    if (seq !== detailRequestSeq || controller.signal.aborted || isRequestCanceled(err)) return
     errorMessage.value = '시리즈 상세 정보를 불러오지 못했습니다.'
   } finally {
-    if (!silent) {
+    if (detailAbortController === controller) {
+      detailAbortController = null
+    }
+    if (!silent && seq === detailRequestSeq) {
       loading.value = false
     }
   }
@@ -444,44 +446,15 @@ async function loadDetail(silent = false): Promise<void> {
 
 function openEditModal(): void {
   if (!series.value) return
-  editForm.title = series.value.title
-  editForm.titleLocked = series.value.titleLocked
-  editForm.coverLocked = series.value.coverLocked
-  editForm.sortTitle = series.value.sortTitle || ''
-  editForm.localizedTitle = series.value.localizedTitle || ''
-  editForm.author = series.value.author || ''
-  editForm.artist = series.value.artist || ''
-  editForm.publisher = series.value.publisher || ''
-  editForm.publicationStatus = series.value.publicationStatus
-  editForm.ageRating = series.value.ageRating
-  editForm.tagsText = (series.value.tags ?? []).join(', ')
-  editForm.summary = series.value.summary || ''
   showEditModal.value = true
 }
 
-async function handleSaveMetadata(): Promise<void> {
-  if (!series.value || !editForm.title.trim()) return
+async function handleSaveMetadata(payload: SeriesUpdatePayload): Promise<void> {
+  if (!series.value || !payload.title.trim()) return
   savingMetadata.value = true
   errorMessage.value = null
   try {
-    const tags = editForm.tagsText
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean)
-    const updated = await updateSeries(series.value.id, {
-      title: editForm.title.trim(),
-      titleLocked: editForm.titleLocked,
-      coverLocked: editForm.coverLocked,
-      sortTitle: editForm.sortTitle.trim() || null,
-      localizedTitle: editForm.localizedTitle.trim() || null,
-      author: editForm.author.trim() || null,
-      artist: editForm.artist.trim() || null,
-      publisher: editForm.publisher.trim() || null,
-      publicationStatus: editForm.publicationStatus,
-      ageRating: editForm.ageRating,
-      tags,
-      summary: editForm.summary.trim() || null,
-    })
+    const updated = await updateSeries(series.value.id, payload)
     series.value = { ...series.value, ...updated }
     showEditModal.value = false
     noticeMessage.value = '작품 메타데이터가 수정되었습니다.'
@@ -567,14 +540,13 @@ async function toggleCollectionMembership(col: CollectionItem): Promise<void> {
   }
 }
 
-async function handleCreateAndAddCollection(): Promise<void> {
-  const name = newCollectionName.value.trim()
-  if (!name || !series.value) return
+async function handleCreateAndAddCollection(name: string): Promise<void> {
+  const trimmed = name.trim()
+  if (!trimmed || !series.value) return
   try {
-    const created = await createCollection(name)
+    const created = await createCollection(trimmed)
     const updated = await addSeriesToCollection(created.id, series.value.id)
     collections.value = [...collections.value, updated]
-    newCollectionName.value = ''
   } catch {
     errorMessage.value = '컬렉션 생성에 실패했습니다.'
   }
@@ -588,7 +560,6 @@ async function openReadingListModal(
   errorMessage.value = null
   try {
     readingLists.value = await getReadingLists()
-    newReadingListName.value = ''
     readingListTarget.value = target
   } catch {
     errorMessage.value = '리딩 리스트 목록을 불러오지 못했습니다.'
@@ -623,21 +594,20 @@ async function handleAddToReadingList(list: ReadingListSummary): Promise<void> {
   }
 }
 
-async function handleCreateAndAddReadingList(): Promise<void> {
-  const name = newReadingListName.value.trim()
-  if (!name || !series.value || !readingListTarget.value || savingReadingList.value) return
+async function handleCreateAndAddReadingList(name: string): Promise<void> {
+  const trimmed = name.trim()
+  if (!trimmed || !series.value || !readingListTarget.value || savingReadingList.value) return
   savingReadingList.value = true
   errorMessage.value = null
   try {
     const target = readingListTarget.value
-    const created = await createReadingList({ name })
+    const created = await createReadingList({ name: trimmed })
     const payload =
       target.type === 'series'
         ? { seriesId: series.value.id }
         : { chapterIds: [target.chapter.id] }
     const detail = await addReadingListItems(created.id, payload)
     readingLists.value = [{ ...created, itemCount: detail.itemCount }, ...readingLists.value]
-    newReadingListName.value = ''
     readingListTarget.value = null
     noticeMessage.value = `"${created.name}" 리딩 리스트를 생성하고 항목을 추가했습니다.`
   } catch {
@@ -702,6 +672,11 @@ onMounted(() => {
     // 무시
   }
   void loadDetail()
+})
+
+onUnmounted(() => {
+  detailAbortController?.abort()
+  detailAbortController = null
 })
 </script>
 
@@ -776,7 +751,7 @@ onMounted(() => {
     <!-- Kavita-style Hero Section (Borderless, Clean Poster + Metadata Grid) -->
     <div v-if="series" class="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-start">
       <!-- Poster Cover -->
-      <div class="w-44 md:w-[200px] mx-auto md:mx-0 cover-ratio rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-subtle)] border border-white/10 shadow-lg shrink-0">
+      <div class="w-44 md:w-[200px] mx-auto md:mx-0 cover-ratio rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-subtle)] border border-[var(--border)] shadow-lg shrink-0">
         <img
           v-if="getCoverImageUrl(series.coverPath, series.updatedAt)"
           :src="getCoverImageUrl(series.coverPath, series.updatedAt)!"
@@ -848,7 +823,7 @@ onMounted(() => {
           <button
             type="button"
             class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] inline-flex items-center justify-center transition-colors"
-            :class="isWantToRead ? 'text-[#eab308] border-[#eab308]/50' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
+            :class="isWantToRead ? 'text-[var(--warning-foreground)] border-[var(--warning-border)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
             title="읽고 싶어요"
             aria-label="읽고 싶어요"
             @click="toggleWantToRead"
@@ -1039,8 +1014,12 @@ onMounted(() => {
           <article
             v-for="chapter in chapters"
             :key="chapter.id"
+            tabindex="0"
+            role="button"
             class="group flex flex-col rounded-[var(--radius-md)] overflow-hidden bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition-colors cursor-pointer"
             @click="openChapter(chapter)"
+            @keydown.enter.self="openChapter(chapter)"
+            @keydown.space.self.prevent="openChapter(chapter)"
           >
             <div class="relative cover-ratio w-full overflow-hidden bg-[var(--bg-subtle)]">
               <img
@@ -1064,6 +1043,7 @@ onMounted(() => {
                   :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
                 />
                 <button
+                  v-if="authStore.isAdmin"
                   type="button"
                   :disabled="pinningChapterId === chapter.id"
                   :title="getHardIconTitle(chapter)"
@@ -1111,7 +1091,7 @@ onMounted(() => {
                   :disabled="busyChapterId === chapter.id"
                   :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
                   :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                  class="w-6 h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                  class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                   :class="
                     chapter.progress?.isCompleted
                       ? 'border-[var(--success-border)] bg-[var(--success-subtle)] text-[var(--success-foreground)]'
@@ -1128,7 +1108,7 @@ onMounted(() => {
                     :disabled="busyChapterId === chapter.id"
                     title="이 화까지 모두 읽음 처리"
                     aria-label="이 화까지 모두 읽음 처리"
-                    class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                    class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                     @click.stop="handleMarkPreviousRead(chapter)"
                   >
                     <AppIcon name="check-all" :size="13" />
@@ -1137,7 +1117,7 @@ onMounted(() => {
                     type="button"
                     title="리딩 리스트에 추가"
                     aria-label="리딩 리스트에 추가"
-                    class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
+                    class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                     @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                   >
                     <AppIcon name="list-plus" :size="13" />
@@ -1206,8 +1186,12 @@ onMounted(() => {
               <article
                 v-for="chapter in group.chapters"
                 :key="chapter.id"
+                tabindex="0"
+                role="button"
                 class="group flex flex-col rounded-[var(--radius-md)] overflow-hidden bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition-colors cursor-pointer"
                 @click="openChapter(chapter)"
+                @keydown.enter.self="openChapter(chapter)"
+                @keydown.space.self.prevent="openChapter(chapter)"
               >
                 <div class="relative cover-ratio w-full overflow-hidden bg-[var(--bg-subtle)]">
                   <img
@@ -1229,6 +1213,7 @@ onMounted(() => {
                       :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
                     />
                     <button
+                      v-if="authStore.isAdmin"
                       type="button"
                       :disabled="pinningChapterId === chapter.id"
                       :title="getHardIconTitle(chapter)"
@@ -1274,7 +1259,7 @@ onMounted(() => {
                       :disabled="busyChapterId === chapter.id"
                       :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
                       :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                      class="w-6 h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                      class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                       :class="
                         chapter.progress?.isCompleted
                           ? 'border-[var(--success-border)] bg-[var(--success-subtle)] text-[var(--success-foreground)]'
@@ -1291,7 +1276,7 @@ onMounted(() => {
                         :disabled="busyChapterId === chapter.id"
                         title="이 화까지 모두 읽음 처리"
                         aria-label="이 화까지 모두 읽음 처리"
-                        class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                        class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                         @click.stop="handleMarkPreviousRead(chapter)"
                       >
                         <AppIcon name="check-all" :size="13" />
@@ -1300,7 +1285,7 @@ onMounted(() => {
                         type="button"
                         title="리딩 리스트에 추가"
                         aria-label="리딩 리스트에 추가"
-                        class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
+                        class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                         @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                       >
                         <AppIcon name="list-plus" :size="13" />
@@ -1333,8 +1318,11 @@ onMounted(() => {
                   <tr
                     v-for="chapter in group.chapters"
                     :key="chapter.id"
+                    tabindex="0"
                     class="hover:bg-[var(--card-hover)] cursor-pointer transition-colors"
                     @click="openChapter(chapter)"
+                    @keydown.enter.self="openChapter(chapter)"
+                    @keydown.space.self.prevent="openChapter(chapter)"
                   >
                     <td class="px-3 py-2">
                       <div class="w-8 h-12 rounded-[var(--radius-sm)] overflow-hidden bg-[var(--bg-subtle)] border border-[var(--card-border)]">
@@ -1373,11 +1361,12 @@ onMounted(() => {
                           :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
                         />
                         <button
+                          v-if="authStore.isAdmin"
                           type="button"
                           :disabled="pinningChapterId === chapter.id"
                           :title="getHardIconTitle(chapter)"
                           :aria-label="getHardIconTitle(chapter)"
-                          class="w-6 h-6 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] border border-[var(--border)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                          class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] border border-[var(--border)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                           @click.stop="toggleChapterPin(chapter)"
                         >
                           <svg
@@ -1402,7 +1391,7 @@ onMounted(() => {
                           :disabled="busyChapterId === chapter.id"
                           :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
                           :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                          class="w-6 h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                          class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                           :class="
                             chapter.progress?.isCompleted
                               ? 'border-[var(--success-border)] bg-[var(--success-subtle)] text-[var(--success-foreground)]'
@@ -1418,7 +1407,7 @@ onMounted(() => {
                           :disabled="busyChapterId === chapter.id"
                           title="이 화까지 모두 읽음 처리"
                           aria-label="이 화까지 모두 읽음 처리"
-                          class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
+                          class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                           @click.stop="handleMarkPreviousRead(chapter)"
                         >
                           <AppIcon name="check-all" :size="13" />
@@ -1427,7 +1416,7 @@ onMounted(() => {
                           type="button"
                           title="리딩 리스트에 추가"
                           aria-label="리딩 리스트에 추가"
-                          class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
+                          class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                           @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                         >
                           <AppIcon name="list-plus" :size="13" />
@@ -1437,7 +1426,7 @@ onMounted(() => {
                           type="button"
                           title="챕터 삭제"
                           aria-label="챕터 삭제"
-                          class="w-6 h-6 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
+                          class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
                           @click.stop="handleDeleteChapter(chapter)"
                         >
                           <AppIcon name="trash" :size="13" />
@@ -1466,272 +1455,63 @@ onMounted(() => {
     />
 
     <!-- Series Metadata Edit Modal -->
-    <div
-      v-if="showEditModal && series"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 text-[var(--text-xs)]"
-      @click.self="showEditModal = false"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="작품 메타데이터 편집"
-        class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
-      >
-        <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <h3 class="text-[var(--text-sm)] font-semibold">작품 정보 편집</h3>
-          <button type="button" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]" @click="showEditModal = false">✕</button>
-        </div>
-        <form class="space-y-3" @submit.prevent="handleSaveMetadata">
-          <div class="space-y-1">
-            <label for="series-edit-title" class="block text-[var(--muted-foreground)]">제목</label>
-            <input
-              id="series-edit-title"
-              v-model="editForm.title"
-              type="text"
-              required
-              :disabled="series.titleLocked && editForm.titleLocked"
-              class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] disabled:opacity-60"
-            />
-          </div>
-          <div class="flex flex-wrap gap-4">
-            <label class="inline-flex items-center gap-1.5">
-              <input v-model="editForm.titleLocked" type="checkbox" />
-              제목 잠금
-            </label>
-            <label class="inline-flex items-center gap-1.5" title="회차 표지를 바꿔도 작품 표지를 유지합니다">
-              <input v-model="editForm.coverLocked" type="checkbox" />
-              작품 표지 잠금
-            </label>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">작가</label>
-              <input v-model="editForm.author" type="text" class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]" />
-            </div>
-            <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">출판사</label>
-              <input v-model="editForm.publisher" type="text" class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]" />
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">연재 상태</label>
-              <select v-model="editForm.publicationStatus" class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]">
-                <option value="ONGOING">연재중</option>
-                <option value="COMPLETED">완결</option>
-                <option value="HIATUS">휴재</option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">연령 등급</label>
-              <select v-model="editForm.ageRating" class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]">
-                <option value="EVERYONE">EVERYONE</option>
-                <option value="TEEN">TEEN (12+)</option>
-                <option value="MATURE">MATURE (15+)</option>
-                <option value="ADULT">ADULT (19+)</option>
-              </select>
-            </div>
-          </div>
-          <div class="space-y-1">
-            <label class="block text-[var(--muted-foreground)]">태그 (쉼표로 구분)</label>
-            <input
-              v-model="editForm.tagsText"
-              type="text"
-              placeholder="예: 액션, 판타지, 완결추천"
-              class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-            />
-          </div>
-          <div class="space-y-1">
-            <label class="block text-[var(--muted-foreground)]">줄거리</label>
-            <textarea v-model="editForm.summary" rows="3" class="w-full p-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]" />
-          </div>
-          <div class="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
-            <button type="button" class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)]" @click="showEditModal = false">취소</button>
-            <button type="submit" :disabled="savingMetadata" class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">
-              {{ savingMetadata ? '저장 중...' : '저장' }}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <SeriesMetadataModal
+      v-if="series"
+      :open="showEditModal"
+      :series="series"
+      :saving="savingMetadata"
+      @close="showEditModal = false"
+      @save="handleSaveMetadata"
+    />
 
     <!-- Collection Modal -->
-    <div
-      v-if="showCollectionModal && series"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 text-[var(--text-xs)]"
-      @click.self="showCollectionModal = false"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="컬렉션에 추가"
-        class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
-      >
-        <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <h3 class="text-[var(--text-sm)] font-semibold">컬렉션 관리</h3>
-          <button type="button" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]" @click="showCollectionModal = false">✕</button>
-        </div>
-        <div class="space-y-2 max-h-56 overflow-y-auto">
-          <label
-            v-for="col in collections"
-            :key="col.id"
-            class="flex items-center justify-between p-2 rounded-[var(--radius-sm)] hover:bg-[var(--card-hover)] cursor-pointer"
-          >
-            <span class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="isInCollection(col)"
-                class="accent-[var(--primary)]"
-                @change="toggleCollectionMembership(col)"
-              />
-              <span>{{ col.name }}</span>
-            </span>
-            <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">{{ col.seriesCount }}</span>
-          </label>
-          <p v-if="collections.length === 0" class="text-[var(--muted-foreground)] text-center py-2">
-            아직 컬렉션이 없습니다.
-          </p>
-        </div>
-        <form class="flex items-center gap-2 pt-2 border-t border-[var(--card-border)]" @submit.prevent="handleCreateAndAddCollection">
-          <input
-            v-model="newCollectionName"
-            type="text"
-            placeholder="새 컬렉션 이름..."
-            class="flex-1 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-          />
-          <button type="submit" class="h-8 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">
-            추가
-          </button>
-        </form>
-      </div>
-    </div>
+    <SeriesCollectionModal
+      v-if="series"
+      :open="showCollectionModal"
+      :series-id="series.id"
+      :collections="collections"
+      @close="showCollectionModal = false"
+      @toggle="toggleCollectionMembership"
+      @create="handleCreateAndAddCollection"
+    />
 
     <!-- Reading List Modal -->
-    <div
-      v-if="readingListTarget && series"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 text-[var(--text-xs)]"
-      @click.self="!savingReadingList && (readingListTarget = null)"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="리딩 리스트에 추가"
-        class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
-      >
-        <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <div class="min-w-0">
-            <h3 class="text-[var(--text-sm)] font-semibold">리딩 리스트에 추가</h3>
-            <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)] truncate mt-0.5">
-              {{
-                readingListTarget.type === 'series'
-                  ? `${series.title} (전체 화)`
-                  : readingListTarget.chapter.title
-              }}
-            </p>
-          </div>
-          <button
-            type="button"
-            :disabled="savingReadingList"
-            class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0"
-            @click="readingListTarget = null"
-          >
-            ✕
-          </button>
-        </div>
-        <div class="space-y-1.5 max-h-56 overflow-y-auto">
-          <p v-if="loadingReadingLists" class="text-[var(--muted-foreground)] text-center py-3">
-            리딩 리스트를 불러오는 중...
-          </p>
-          <template v-else>
-            <button
-              v-for="list in readingLists"
-              :key="list.id"
-              type="button"
-              :disabled="savingReadingList"
-              class="w-full flex items-center justify-between gap-2 p-2 rounded-[var(--radius-sm)] border border-transparent hover:border-[var(--border)] hover:bg-[var(--card-hover)] text-left transition-colors disabled:opacity-50"
-              @click="handleAddToReadingList(list)"
-            >
-              <span class="truncate font-medium text-[var(--foreground)]">{{ list.name }}</span>
-              <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums shrink-0">
-                {{ list.itemCount }}화
-              </span>
-            </button>
-            <p v-if="readingLists.length === 0" class="text-[var(--muted-foreground)] text-center py-2">
-              아직 리딩 리스트가 없습니다.
-            </p>
-          </template>
-        </div>
-        <form class="flex items-center gap-2 pt-2 border-t border-[var(--card-border)]" @submit.prevent="handleCreateAndAddReadingList">
-          <input
-            v-model="newReadingListName"
-            type="text"
-            placeholder="새 리딩 리스트 이름..."
-            class="flex-1 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-          />
-          <button
-            type="submit"
-            :disabled="savingReadingList || !newReadingListName.trim()"
-            class="h-8 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50"
-          >
-            추가
-          </button>
-        </form>
-      </div>
-    </div>
+    <SeriesReadingListModal
+      v-if="series"
+      :open="readingListTarget !== null"
+      :target-label="readingListTargetLabel"
+      :reading-lists="readingLists"
+      :loading="loadingReadingLists"
+      :saving="savingReadingList"
+      @close="readingListTarget = null"
+      @select="handleAddToReadingList"
+      @create="handleCreateAndAddReadingList"
+    />
 
     <!-- Delete Confirmation Modal (with optional remote Drive file deletion) -->
-    <div
-      v-if="deleteTarget && series"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 text-[var(--text-xs)]"
-      @click.self="!deletingItem && (deleteTarget = null)"
+    <ConfirmModal
+      v-if="series"
+      :open="deleteTarget !== null"
+      :title="deleteModalTitle"
+      confirm-label="삭제"
+      :danger="true"
+      :loading="deletingItem"
+      @confirm="confirmDelete"
+      @cancel="!deletingItem && (deleteTarget = null)"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="삭제 확인"
-        class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
-      >
-        <div class="font-semibold text-[var(--text-sm)]">
-          {{
-            deleteTarget.type === 'series'
-              ? `"${series.title}" 작품을 삭제하시겠습니까?`
-              : `"${deleteTarget.chapter.title}" 챕터를 삭제하시겠습니까?`
-          }}
-        </div>
-
-        <label class="flex items-start gap-2 cursor-pointer p-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)]">
-          <input
-            v-model="deleteRemoteFiles"
-            type="checkbox"
-            class="mt-0.5 accent-[#dc2626]"
-          />
-          <span>
-            <span class="block font-medium text-[var(--foreground)]">Google Drive에 백업된 암호화 파일도 함께 삭제</span>
-            <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-              체크 해제 시 원격 Drive 백업 파일은 보존됩니다.
-            </span>
+      <label class="flex items-start gap-2 cursor-pointer p-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)]">
+        <input
+          v-model="deleteRemoteFiles"
+          type="checkbox"
+          class="mt-0.5 accent-[var(--danger)]"
+        />
+        <span>
+          <span class="block font-medium text-[var(--foreground)]">Google Drive에 백업된 암호화 파일도 함께 삭제</span>
+          <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+            체크 해제 시 원격 Drive 백업 파일은 보존됩니다.
           </span>
-        </label>
-
-        <div class="flex justify-end gap-2">
-          <button
-            type="button"
-            :disabled="deletingItem"
-            class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)]"
-            @click="deleteTarget = null"
-          >
-            취소
-          </button>
-          <button
-            type="button"
-            :disabled="deletingItem"
-            class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[#dc2626] hover:bg-[#b91c1c] text-white font-semibold disabled:opacity-50"
-            @click="confirmDelete"
-          >
-            {{ deletingItem ? '삭제 중...' : '삭제' }}
-          </button>
-        </div>
-      </div>
-    </div>
+        </span>
+      </label>
+    </ConfirmModal>
   </section>
 </template>

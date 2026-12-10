@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const THEME_STORAGE_KEY = 'manhwa-cloud-theme'
 const SIDEBAR_STORAGE_KEY = 'manhwa-cloud-sidebar-collapsed'
@@ -15,7 +16,16 @@ const authStore = useAuthStore()
 const libraryStore = useLibraryStore()
 
 const mobileMenuOpen = ref(false)
+const mobileDrawerRef = ref<HTMLElement | null>(null)
 const isLightTheme = ref(false)
+
+useModalFocusTrap({
+  containerRef: mobileDrawerRef,
+  isOpen: mobileMenuOpen,
+  onEscape: () => {
+    mobileMenuOpen.value = false
+  },
+})
 const sidebarCollapsed = ref(false)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const quickSmartFilters = computed(() => libraryStore.smartFilters.slice(0, 5))
@@ -83,12 +93,6 @@ async function handleLogout(): Promise<void> {
 }
 
 function handleGlobalKeydown(event: KeyboardEvent): void {
-  if (mobileMenuOpen.value && event.key === 'Escape') {
-    event.preventDefault()
-    mobileMenuOpen.value = false
-    return
-  }
-
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const active = document.activeElement as HTMLElement | null
     const tag = active?.tagName
@@ -141,6 +145,13 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen flex flex-col bg-[var(--background)] text-[var(--foreground)]">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[var(--z-toast)] focus:px-3 focus:py-2 focus:rounded-[var(--radius-sm)] focus:bg-[var(--primary)] focus:text-[var(--primary-foreground)] focus:text-[var(--text-xs)] focus:font-semibold"
+    >
+      본문 바로가기
+    </a>
+
     <!-- Top Header -->
     <header
       class="sticky top-0 z-[var(--z-header)] h-[var(--header-height)] px-4 flex items-center justify-between gap-3 bg-[var(--sidebar)] border-b border-[var(--border)]"
@@ -148,12 +159,13 @@ onUnmounted(() => {
       <div class="flex items-center gap-3 min-w-0 flex-1">
         <button
           type="button"
-          class="md:hidden w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--card)]"
+          class="md:hidden w-11 h-11 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--card)]"
           title="메뉴 열기"
           aria-label="메뉴 열기"
+          :aria-expanded="mobileMenuOpen"
           @click="mobileMenuOpen = !mobileMenuOpen"
         >
-          <AppIcon name="menu" :size="16" />
+          <AppIcon name="menu" :size="18" />
         </button>
 
         <RouterLink
@@ -171,7 +183,7 @@ onUnmounted(() => {
             :value="libraryStore.searchQuery"
             placeholder="작품명, 작가, 태그 검색..."
             aria-label="작품명, 작가, 태그 검색"
-            class="w-full h-8 pl-3 pr-8 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--text-xs)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]"
+            class="w-full h-8 pl-3 pr-8 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--text-xs)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
             @input="handleSearchInput"
           />
           <kbd
@@ -189,7 +201,7 @@ onUnmounted(() => {
           to="/settings"
           title="설정"
           aria-label="설정"
-          class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-sm)] border transition-colors"
+          class="inline-flex items-center justify-center gap-1.5 min-w-11 h-11 sm:min-w-0 sm:h-8 px-2.5 rounded-[var(--radius-sm)] border transition-colors"
           :class="
             isActive('/settings')
               ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
@@ -208,7 +220,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
+          class="w-11 h-11 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
           :title="isLightTheme ? '다크 테마로 전환' : '라이트 테마로 전환'"
           :aria-label="isLightTheme ? '다크 테마로 전환' : '라이트 테마로 전환'"
           @click="toggleTheme"
@@ -219,7 +231,7 @@ onUnmounted(() => {
         <button
           v-if="authStore.isAuthenticated"
           type="button"
-          class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
+          class="w-11 h-11 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
           title="로그아웃"
           aria-label="로그아웃"
           @click="handleLogout"
@@ -360,7 +372,7 @@ onUnmounted(() => {
               </template>
             </button>
           </template>
-          <p v-else-if="!sidebarCollapsed" class="px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--placeholder)]">
+          <p v-else-if="!sidebarCollapsed" class="px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--muted-foreground)]">
             {{ authStore.isAdmin ? '설정에서 라이브러리를 추가해 주세요.' : '표시할 라이브러리가 없습니다.' }}
           </p>
         </nav>
@@ -395,7 +407,7 @@ onUnmounted(() => {
           <RouterLink
             v-else
             to="/library"
-            class="block px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--placeholder)] hover:text-[var(--link)] transition-colors"
+            class="block px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--muted-foreground)] hover:text-[var(--link)] transition-colors"
           >
             + 서재에서 필터 만들기
           </RouterLink>
@@ -458,38 +470,39 @@ onUnmounted(() => {
           @click="mobileMenuOpen = false"
         />
         <div
-          class="relative w-60 max-w-[80vw] h-full overflow-y-auto bg-[var(--sidebar)] border-r border-[var(--border)] p-4 space-y-4 text-[var(--text-xs)]"
+          ref="mobileDrawerRef"
+          class="relative w-60 max-w-[80vw] h-full overflow-y-auto bg-[var(--sidebar)] border-r border-[var(--border)] shadow-[var(--shadow-modal)] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-4 space-y-4 text-[var(--text-xs)]"
         >
           <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
             <BrandLogo :size="24" show-wordmark wordmark-size="sm" />
             <button
               type="button"
-              class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center"
+              class="w-11 h-11 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center"
               title="닫기"
               aria-label="닫기"
               @click="mobileMenuOpen = false"
             >
-              <AppIcon name="close" :size="14" />
+              <AppIcon name="close" :size="16" />
             </button>
           </div>
           <div class="space-y-1">
             <button
               type="button"
-              class="w-full text-left px-2.5 py-2 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
+              class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="navigateTo('/')"
             >
               대시보드
             </button>
             <button
               type="button"
-              class="w-full text-left px-2.5 py-2 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
+              class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="selectLibrary(null)"
             >
               전체 서재
             </button>
             <button
               type="button"
-              class="w-full text-left px-2.5 py-2 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
+              class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="navigateTo('/collections')"
             >
               컬렉션
@@ -498,7 +511,7 @@ onUnmounted(() => {
               v-for="lib in libraryStore.libraries"
               :key="lib.id"
               type="button"
-              class="w-full text-left px-2.5 py-2 rounded-[var(--radius-sm)] text-[var(--muted-foreground)] hover:bg-[var(--card)]"
+              class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] text-[var(--muted-foreground)] hover:bg-[var(--card)]"
               @click="selectLibrary(lib.id)"
             >
               {{ lib.name }}
@@ -510,7 +523,7 @@ onUnmounted(() => {
                 </span>
                 <button
                   type="button"
-                  class="text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)]"
+                  class="min-h-8 px-1.5 text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)]"
                   @click="navigateTo('/collections?tab=smartFilters')"
                 >
                   관리
@@ -521,7 +534,7 @@ onUnmounted(() => {
                   v-for="sf in quickSmartFilters"
                   :key="sf.id"
                   type="button"
-                  class="w-full text-left px-2.5 py-1.5 rounded-[var(--radius-sm)] truncate"
+                  class="w-full min-h-11 text-left px-2.5 py-2 rounded-[var(--radius-sm)] truncate"
                   :class="
                     isSmartFilterActive(sf.id)
                       ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-medium'
@@ -535,7 +548,7 @@ onUnmounted(() => {
               <button
                 v-else
                 type="button"
-                class="w-full text-left px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--placeholder)] hover:text-[var(--link)]"
+                class="w-full min-h-11 text-left px-2.5 py-2 text-[var(--text-2xs)] text-[var(--muted-foreground)] hover:text-[var(--link)]"
                 @click="navigateTo('/library')"
               >
                 + 서재에서 필터 만들기
@@ -546,7 +559,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Main Content -->
-      <main class="flex-1 min-w-0 p-4 sm:p-6 max-w-[1920px] mx-auto w-full">
+      <main id="main-content" tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 max-w-[1920px] mx-auto w-full">
         <RouterView />
       </main>
     </div>

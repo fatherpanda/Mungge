@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { browseDirectories } from '@/api/admin'
 import type { DirectoryEntry } from '@/types/models'
 import AppIcon from '@/components/AppIcon.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const props = defineProps<{
   open: boolean
@@ -79,12 +80,13 @@ function handleSelectCurrent(): void {
   emit('close')
 }
 
-function handleKeydown(event: KeyboardEvent): void {
-  if (props.open && event.key === 'Escape') {
-    event.preventDefault()
-    emit('close')
-  }
-}
+const dialogRef = ref<HTMLElement | null>(null)
+
+useModalFocusTrap({
+  containerRef: dialogRef,
+  isOpen: () => props.open,
+  onEscape: () => emit('close'),
+})
 
 watch(
   () => props.open,
@@ -96,9 +98,6 @@ watch(
   },
   { immediate: true },
 )
-
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
@@ -117,6 +116,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
       />
 
       <div
+        ref="dialogRef"
         class="relative w-full max-w-[var(--modal-max-width)] rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-3.5 text-[var(--text-xs)] text-[var(--foreground)]"
       >
         <!-- Header -->

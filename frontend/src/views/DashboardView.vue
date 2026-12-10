@@ -13,6 +13,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const libraryStore = useLibraryStore()
 const errorMessage = ref<string | null>(null)
+const hasLoaded = ref(false)
 
 const onDeck = computed(() => libraryStore.dashboard.onDeck)
 const recentlyAdded = computed(() => libraryStore.dashboard.recentlyAdded)
@@ -21,7 +22,8 @@ const customShelves = computed(() => libraryStore.dashboard.customShelves ?? [])
 
 const isEmptyLibrary = computed(
   () =>
-    !libraryStore.loading &&
+    hasLoaded.value &&
+    !libraryStore.dashboardLoading &&
     onDeck.value.length === 0 &&
     recentlyAdded.value.length === 0 &&
     recentlyUpdated.value.length === 0 &&
@@ -55,6 +57,8 @@ async function loadDashboard(): Promise<void> {
     await libraryStore.fetchDashboard()
   } catch {
     errorMessage.value = '대시보드 데이터를 불러오지 못했습니다.'
+  } finally {
+    hasLoaded.value = true
   }
 }
 

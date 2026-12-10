@@ -9,6 +9,7 @@ import {
 } from '@/api/admin'
 import SettingsGDriveCard from '@/components/settings/SettingsGDriveCard.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import type { CacheStatusResponse, GDriveStatusResponse, IngestJob } from '@/types/models'
 
 const route = useRoute()
@@ -18,6 +19,7 @@ const cache = ref<CacheStatusResponse | null>(null)
 const jobs = ref<IngestJob[]>([])
 const loading = ref(false)
 const evicting = ref(false)
+const showEvictAllConfirm = ref(false)
 const notice = ref<string | null>(null)
 
 const cacheUsagePercent = computed(() => {
@@ -54,7 +56,6 @@ async function loadAll(preserveNotice = false): Promise<void> {
 }
 
 async function handleEvictCache(mode: 'normal' | 'all'): Promise<void> {
-  if (mode === 'all' && !window.confirm('로컬 복호화 캐시를 모두 비우시겠습니까?')) return
   evicting.value = true
   notice.value = null
   try {
@@ -66,6 +67,11 @@ async function handleEvictCache(mode: 'normal' | 'all'): Promise<void> {
   } finally {
     evicting.value = false
   }
+}
+
+async function confirmEvictAllCache(): Promise<void> {
+  await handleEvictCache('all')
+  showEvictAllConfirm.value = false
 }
 
 onMounted(() => {
@@ -120,7 +126,7 @@ onMounted(() => {
               type="button"
               :disabled="evicting"
               class="text-[var(--danger-foreground)] hover:underline disabled:opacity-50"
-              @click="handleEvictCache('all')"
+              @click="showEvictAllConfirm = true"
             >
               전체 비우기
             </button>
@@ -218,5 +224,16 @@ onMounted(() => {
         </table>
       </div>
     </div>
+
+    <ConfirmModal
+      :open="showEvictAllConfirm"
+      title="로컬 캐시 전체 비우기"
+      message="로컬 복호화 캐시를 모두 비우시겠습니까?"
+      confirm-label="전체 비우기"
+      :danger="true"
+      :loading="evicting"
+      @confirm="confirmEvictAllCache"
+      @cancel="!evicting && (showEvictAllConfirm = false)"
+    />
   </div>
 </template>

@@ -25,6 +25,7 @@ export const useReaderStore = defineStore('reader', () => {
   const progressSaves = new Map<number, Promise<void>>()
   const progressSnapshots = reactive(new Map<number, ProgressSnapshot>())
   let chapterLoad = 0
+  let readingListLoad = 0
 
   const activeReadingListId = computed(() => readingListDetail.value?.id ?? null)
 
@@ -80,13 +81,17 @@ export const useReaderStore = defineStore('reader', () => {
   })
 
   async function loadReadingListContext(listId: number | null): Promise<void> {
+    const load = ++readingListLoad
     if (listId === null || !Number.isFinite(listId) || listId <= 0) {
       readingListDetail.value = null
       return
     }
     try {
-      readingListDetail.value = await libraryApi.getReadingListDetail(listId)
+      const detail = await libraryApi.getReadingListDetail(listId)
+      if (load !== readingListLoad) return
+      readingListDetail.value = detail
     } catch {
+      if (load !== readingListLoad) return
       readingListDetail.value = null
     }
   }
@@ -200,6 +205,7 @@ export const useReaderStore = defineStore('reader', () => {
 
   function reset(): void {
     chapterLoad++
+    readingListLoad++
     loading.value = false
     currentSeries.value = null
     currentChapter.value = null

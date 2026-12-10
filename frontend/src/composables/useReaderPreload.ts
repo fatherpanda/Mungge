@@ -83,10 +83,15 @@ export function useReaderPreload(options: UseReaderPreloadOptions) {
   )
 
   watch(
-    [options.chapterId, options.currentPage, options.totalPages],
-    ([chapterId, page, total]) => {
+    [
+      options.chapterId,
+      options.currentPage,
+      options.totalPages,
+      () => options.shouldPreloadPageImages?.() ?? true,
+    ],
+    ([chapterId, page, total, canPreload]) => {
       if (chapterId === null || total <= 0) return
-      if (options.shouldPreloadPageImages?.() ?? true) preloadAround(chapterId, page, total)
+      if (canPreload) preloadAround(chapterId, page, total)
       void maybePrefetchNextChapter(chapterId, page, total)
     },
     { immediate: true },

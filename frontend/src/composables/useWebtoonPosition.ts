@@ -69,16 +69,17 @@ export function useWebtoonPosition(
 
   function scrollToPage(page: number, block: ScrollLogicalPosition = 'start'): void {
     if (currentChapterId.value === null) return
-    const image = findChapter(currentChapterId.value)?.querySelector<HTMLElement>('[data-webtoon-pages]')
+    const item = findChapter(currentChapterId.value)?.querySelector<HTMLElement>('[data-webtoon-pages]')
       ?.children.item(page - 1)
-    if (!(image instanceof HTMLImageElement) || !viewport.value) return
+    const image = item instanceof HTMLImageElement ? item : item?.querySelector('img') ?? null
+    if (!(item instanceof HTMLElement) || !(image instanceof HTMLImageElement) || !viewport.value) return
 
     cancelScrollFrame()
     cancelAlignment()
     const request = new AbortController()
     alignment = request
 
-    const align = () => image.scrollIntoView({ block, inline: 'nearest' })
+    const align = () => item.scrollIntoView({ block, inline: 'nearest' })
     const settle = () => requestAnimationFrame(() => {
       if (request.signal.aborted) return
       align()
@@ -88,7 +89,8 @@ export function useWebtoonPosition(
     })
 
     align()
-    if (image.complete) {
+    const hasSrc = Boolean(image.currentSrc || image.getAttribute('src'))
+    if (hasSrc && image.complete) {
       settle()
     } else {
       const listenerOptions = { once: true, signal: request.signal }

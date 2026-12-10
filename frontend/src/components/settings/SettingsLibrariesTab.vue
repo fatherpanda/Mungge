@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { previewSourceCleanup } from '@/api/library'
 import { useLibraryStore } from '@/stores/library'
 import DirectoryPickerModal from '@/components/settings/DirectoryPickerModal.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type {
   GroupingMode,
   Library,
@@ -17,6 +18,10 @@ import type {
 const libraryStore = useLibraryStore()
 
 const showModal = ref(false)
+const libraryModalRef = ref<HTMLElement | null>(null)
+const cleanupModalRef = ref<HTMLElement | null>(null)
+const scanReportModalRef = ref<HTMLElement | null>(null)
+const deleteModalRef = ref<HTMLElement | null>(null)
 const editingId = ref<number | null>(null)
 const submitting = ref(false)
 const scanningId = ref<number | null>(null)
@@ -328,22 +333,40 @@ async function confirmDeleteLibraries(): Promise<void> {
   }
 }
 
+useModalFocusTrap({
+  containerRef: libraryModalRef,
+  isOpen: showModal,
+  paused: () => showDirectoryPicker.value || Boolean(cleanupPreview.value),
+  onEscape: closeModal,
+})
+
+useModalFocusTrap({
+  containerRef: cleanupModalRef,
+  isOpen: () => Boolean(cleanupPreview.value),
+  onEscape: () => {
+    if (!submitting.value) cleanupPreview.value = null
+  },
+})
+
+useModalFocusTrap({
+  containerRef: scanReportModalRef,
+  isOpen: () => scanReports.value.length > 0,
+  onEscape: () => {
+    scanReports.value = []
+  },
+})
+
+useModalFocusTrap({
+  containerRef: deleteModalRef,
+  isOpen: () => Boolean(deleteTargetIds.value),
+  onEscape: () => {
+    if (!deletingLibraries.value) deleteTargetIds.value = null
+  },
+})
+
 function handleGlobalKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    if (cleanupPreview.value) {
-      if (!submitting.value) cleanupPreview.value = null
-      return
-    }
-    if (scanReports.value.length > 0) {
-      scanReports.value = []
-      return
-    }
-    if (showBulkMenu.value) {
-      showBulkMenu.value = false
-    }
-    if (showModal.value && !showDirectoryPicker.value) {
-      closeModal()
-    }
+  if (event.key === 'Escape' && showBulkMenu.value) {
+    showBulkMenu.value = false
   }
 }
 
@@ -573,7 +596,7 @@ onUnmounted(() => {
         <tfoot>
           <tr class="border-t border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--muted-foreground)]">
             <td colspan="6" class="py-2.5 px-4">
-              {{ libraryStore.libraries.length }} total
+              총 {{ libraryStore.libraries.length }}개
             </td>
           </tr>
         </tfoot>
@@ -583,14 +606,15 @@ onUnmounted(() => {
     <!-- Create / Edit Modal -->
     <div
       v-if="showModal"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
       @click.self="closeModal"
     >
       <div
+        ref="libraryModalRef"
         role="dialog"
         aria-modal="true"
         :aria-label="editingId !== null ? '라이브러리 편집' : '새 라이브러리 추가'"
-        class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
+        class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <h3 class="text-[var(--text-sm)] font-semibold">
@@ -609,8 +633,9 @@ onUnmounted(() => {
         <form class="space-y-4" @submit.prevent="handleSubmit">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">라이브러리 이름</label>
+              <label for="library-modal-name" class="block text-[var(--muted-foreground)]">라이브러리 이름</label>
               <input
+                id="library-modal-name"
                 v-model="form.name"
                 type="text"
                 required
@@ -620,8 +645,9 @@ onUnmounted(() => {
             </div>
 
             <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">유형</label>
+              <label for="library-modal-type" class="block text-[var(--muted-foreground)]">유형</label>
               <select
+                id="library-modal-type"
                 v-model="form.type"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
@@ -632,8 +658,9 @@ onUnmounted(() => {
             </div>
 
             <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">분류 방식</label>
+              <label for="library-modal-grouping" class="block text-[var(--muted-foreground)]">분류 방식</label>
               <select
+                id="library-modal-grouping"
                 v-model="form.groupingMode"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
@@ -646,7 +673,7 @@ onUnmounted(() => {
           <!-- Multi-folder Watch Paths -->
           <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
             <div class="flex items-center justify-between">
-              <label class="font-medium text-[var(--foreground)]">폴더 (Watch 경로)</label>
+              <label for="library-watch-path-0" class="font-medium text-[var(--foreground)]">폴더 (Watch 경로)</label>
               <button
                 type="button"
                 class="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium"
@@ -663,8 +690,10 @@ onUnmounted(() => {
                 class="flex items-center gap-2"
               >
                 <input
+                  :id="`library-watch-path-${index}`"
                   v-model="form.watchPaths[index]"
                   type="text"
+                  :aria-label="`Watch 경로 ${index + 1}`"
                   placeholder="/data/test"
                   class="flex-1 min-w-0 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] font-mono-code"
                 />
@@ -710,8 +739,9 @@ onUnmounted(() => {
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div class="space-y-1">
-                <label class="block text-[var(--muted-foreground)]">1차 기본 읽기 방향</label>
+                <label for="library-modal-direction" class="block text-[var(--muted-foreground)]">1차 기본 읽기 방향</label>
                 <select
+                  id="library-modal-direction"
                   v-model="form.defaultReadDirection"
                   class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
                 >
@@ -721,8 +751,9 @@ onUnmounted(() => {
                 </select>
               </div>
               <div class="space-y-1">
-                <label class="block text-[var(--muted-foreground)]">1차 기본 페이지 분할</label>
+                <label for="library-modal-pagesize" class="block text-[var(--muted-foreground)]">1차 기본 페이지 분할</label>
                 <select
+                  id="library-modal-pagesize"
                   v-model.number="form.defaultPageSize"
                   :disabled="form.defaultReadDirection === 'TB'"
                   class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] disabled:opacity-50"
@@ -782,10 +813,11 @@ onUnmounted(() => {
 
     <div
       v-if="cleanupPreview"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/60 p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
       @click.self="!submitting && (cleanupPreview = null)"
     >
       <div
+        ref="cleanupModalRef"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cleanup-preview-title"
@@ -824,10 +856,11 @@ onUnmounted(() => {
 
     <div
       v-if="scanReports.length > 0"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/60 p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
       @click.self="scanReports = []"
     >
       <div
+        ref="scanReportModalRef"
         role="dialog"
         aria-modal="true"
         aria-labelledby="scan-report-title"
@@ -876,14 +909,15 @@ onUnmounted(() => {
     <!-- Library Delete Confirmation Modal -->
     <div
       v-if="deleteTargetIds"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
       @click.self="!deletingLibraries && (deleteTargetIds = null)"
     >
       <div
+        ref="deleteModalRef"
         role="dialog"
         aria-modal="true"
         aria-label="라이브러리 삭제 확인"
-        class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
+        class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="font-semibold text-[var(--text-sm)]">{{ deleteConfirmTitle }}</div>
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { Chapter } from '@/types/models'
 import AppIcon from '@/components/AppIcon.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const props = withDefaults(
   defineProps<{
@@ -20,6 +22,14 @@ const emit = defineEmits<{
   select: [chapter: Chapter]
 }>()
 
+const drawerRef = ref<HTMLElement | null>(null)
+
+useModalFocusTrap({
+  containerRef: drawerRef,
+  isOpen: () => props.open,
+  onEscape: () => emit('close'),
+})
+
 function getProgressPercent(chapter: Chapter): number {
   const total = chapter.totalPages || 0
   if (total <= 0) return 0
@@ -35,12 +45,19 @@ function getFirstPageLabel(chapterId: number): string {
 </script>
 
 <template>
+  <div
+    v-if="open"
+    class="fixed inset-0 z-[var(--z-reader-drawer)] bg-[var(--overlay-backdrop)] sm:hidden"
+    aria-hidden="true"
+    @click="emit('close')"
+  />
   <aside
     v-if="open"
+    ref="drawerRef"
     role="dialog"
-    aria-modal="false"
+    aria-modal="true"
     aria-label="권 / 챕터 목록"
-    class="fixed sm:absolute right-0 top-0 bottom-0 z-[var(--z-reader-drawer)] w-[var(--reader-drawer-width)] max-w-[85vw] bg-[var(--reader-drawer-bg)] text-[var(--reader-text)] border-l border-[var(--reader-popup-border)] flex flex-col text-[var(--text-xs)]"
+    class="fixed sm:absolute right-0 top-0 bottom-0 z-[var(--z-reader-drawer)] w-[var(--reader-drawer-width)] max-w-[85vw] bg-[var(--reader-drawer-bg)] text-[var(--reader-text)] border-l border-[var(--reader-popup-border)] shadow-[var(--shadow-modal)] flex flex-col text-[var(--text-xs)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]"
   >
     <!-- Header -->
     <div

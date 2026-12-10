@@ -7,6 +7,12 @@ import AppIcon from '@/components/AppIcon.vue'
 import { createSmartFilter, getCoverImageUrl, updateSeriesInBulk } from '@/api/library'
 import { useAuthStore } from '@/stores/auth'
 import { getTitleIndexLabel, useLibraryStore, type LibrarySortKey } from '@/stores/library'
+import {
+  AGE_RATING_OPTIONS,
+  PUBLICATION_STATUS_OPTIONS,
+  formatAgeRating,
+  formatPublicationStatus,
+} from '@/utils/formatters'
 import type {
   AgeRating,
   LibraryViewMode,
@@ -25,19 +31,6 @@ const READ_STATUS_OPTIONS: Array<{ value: ReadStatusFilter; label: string }> = [
   { value: 'UNREAD', label: '안 읽음' },
   { value: 'READING', label: '읽는 중' },
   { value: 'COMPLETED', label: '완독' },
-]
-
-const PUBLICATION_STATUS_OPTIONS: Array<{ value: PublicationStatus; label: string }> = [
-  { value: 'ONGOING', label: '연재중' },
-  { value: 'COMPLETED', label: '완결' },
-  { value: 'HIATUS', label: '휴재' },
-]
-
-const AGE_RATING_OPTIONS: Array<{ value: AgeRating; label: string }> = [
-  { value: 'EVERYONE', label: '전체이용가' },
-  { value: 'TEEN', label: '15세' },
-  { value: 'MATURE', label: '17세' },
-  { value: 'ADULT', label: '성인' },
 ]
 
 const route = useRoute()
@@ -120,6 +113,13 @@ const displayedSeries = computed<Series[]>(() => {
     return true
   })
 })
+
+const displayedSeriesEntries = computed(() =>
+  displayedSeries.value.map((series) => ({
+    series,
+    coverUrl: getCoverImageUrl(series.coverPath, series.updatedAt),
+  })),
+)
 
 const titleIndex = computed(() => {
   const targets = new Map<string, number>()
@@ -352,14 +352,6 @@ function getCloudSyncBadge(series: Series): { label: string; color: string } {
   return { label: '로컬 전용', color: '#ef4444' }
 }
 
-function handleGroupNewSeries(): void {
-  actionNotice.value = `선택한 ${selectedIds.value.length}권을 새 시리즈로 묶기 기능은 Phase 5 수동 병합 API와 연동됩니다.`
-}
-
-function handleMergeIntoSeries(): void {
-  actionNotice.value = `선택한 ${selectedIds.value.length}권을 기존 시리즈에 병합 기능은 Phase 5 수동 병합 API와 연동됩니다.`
-}
-
 function splitTags(value: string): string[] {
   return value.split(',').map(tag => tag.trim()).filter(Boolean)
 }
@@ -575,7 +567,7 @@ onUnmounted(() => {
         </label>
 
         <button
-          v-if="authStore.isAdmin || isManualFlatLibrary"
+          v-if="authStore.isAdmin"
           type="button"
           class="w-8 h-8 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors"
           :class="
@@ -687,6 +679,7 @@ onUnmounted(() => {
       <input
         type="search"
         :value="libraryStore.searchQuery"
+        aria-label="작품명, 작가, 태그 검색"
         placeholder="작품명, 작가, 태그 검색..."
         class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--text-xs)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
         @input="(e) => libraryStore.setSearchQuery((e.target as HTMLInputElement).value)"
@@ -905,13 +898,13 @@ onUnmounted(() => {
         :class="gridClass"
       >
         <SeriesCard
-          v-for="series in displayedSeries"
+          v-for="{ series, coverUrl } in displayedSeriesEntries"
           :key="series.id"
           :id="`library-series-${series.id}`"
           class="scroll-mt-[calc(var(--header-height)+1rem)]"
           :variant="gridDensity === 'compact' ? 'compact' : 'default'"
           :series="series"
-          :cover-url="getCoverImageUrl(series.coverPath, series.updatedAt)"
+          :cover-url="coverUrl"
           :subtitle="series.author || ''"
           :selectable="selectMode"
           :selected="selectedIds.includes(series.id)"
@@ -945,9 +938,10 @@ onUnmounted(() => {
           </thead>
           <tbody class="divide-y divide-[var(--card-border)]">
             <tr
-              v-for="series in displayedSeries"
+              v-for="{ series, coverUrl } in displayedSeriesEntries"
               :key="series.id"
               :id="`library-series-${series.id}`"
+              tabindex="0"
               class="cursor-pointer scroll-mt-[calc(var(--header-height)+1rem)] transition-colors"
               :class="
                 selectMode && selectedIds.includes(series.id)
@@ -955,6 +949,8 @@ onUnmounted(() => {
                   : 'hover:bg-[var(--card-hover)]'
               "
               @click="selectMode ? toggleSelection(series.id) : openSeries(series)"
+              @keydown.enter.self="selectMode ? toggleSelection(series.id) : openSeries(series)"
+              @keydown.space.self.prevent="selectMode ? toggleSelection(series.id) : openSeries(series)"
             >
               <td v-if="selectMode" class="px-3 py-2 text-center" @click.stop>
                 <input
@@ -968,8 +964,8 @@ onUnmounted(() => {
               <td class="px-3 py-2">
                 <div class="w-9 h-[54px] rounded-[var(--radius-sm)] overflow-hidden bg-[var(--bg-subtle)] border border-[var(--card-border)]">
                   <img
-                    v-if="getCoverImageUrl(series.coverPath, series.updatedAt)"
-                    :src="getCoverImageUrl(series.coverPath, series.updatedAt)!"
+                    v-if="coverUrl"
+                    :src="coverUrl"
                     :alt="series.title"
                     loading="lazy"
                     class="w-full h-full object-cover"
@@ -983,7 +979,7 @@ onUnmounted(() => {
                 </div>
               </td>
               <td class="px-3 py-2 whitespace-nowrap text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-                {{ series.publicationStatus }} · {{ series.ageRating }}
+                {{ formatPublicationStatus(series.publicationStatus) }} · {{ formatAgeRating(series.ageRating) }}
               </td>
               <td class="px-3 py-2 whitespace-nowrap text-right tabular-nums text-[var(--muted-foreground)]">
                 <span v-if="series.totalChapters !== undefined">{{ series.totalChapters }}권 · </span>
@@ -1034,7 +1030,7 @@ onUnmounted(() => {
     <!-- Selection actions -->
     <div
       v-if="selectMode && selectedIds.length > 0"
-      class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[var(--z-action-bar)] w-[calc(100%-32px)] max-w-[680px] rounded-[var(--radius-xl)] bg-[var(--elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-modal)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[var(--text-xs)]"
+      class="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[var(--z-action-bar)] w-[calc(100%-32px)] max-w-[680px] rounded-[var(--radius-xl)] bg-[var(--elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-modal)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[var(--text-xs)]"
     >
       <div class="flex items-center gap-2">
         <span
@@ -1051,22 +1047,6 @@ onUnmounted(() => {
         >
           정보 일괄 편집
         </button>
-        <button
-          v-if="isManualFlatLibrary"
-          type="button"
-          class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
-          @click="handleGroupNewSeries"
-        >
-          새 시리즈로 묶기
-        </button>
-        <button
-          v-if="isManualFlatLibrary"
-          type="button"
-          class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)]"
-          @click="handleMergeIntoSeries"
-        >
-          기존 시리즈에 병합
-        </button>
       </div>
       <button
         type="button"
@@ -1081,7 +1061,7 @@ onUnmounted(() => {
 
     <div
       v-if="bulkEditTargets.length > 0"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/60 p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
       @click.self="closeBulkEdit"
       @keydown.esc.stop="closeBulkEdit"
     >

@@ -11,6 +11,7 @@ import {
   testGDriveConnection,
 } from '@/api/admin'
 import type { GDriveConfigResponse, GDriveFolder, GDriveStatusResponse } from '@/types/models'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const props = defineProps<{
   gdrive: GDriveStatusResponse | null
@@ -42,7 +43,18 @@ const configFeedback = ref<InlineFeedback | null>(null)
 const connecting = ref(false)
 const disconnecting = ref(false)
 const showDisconnectModal = ref(false)
+const disconnectModalRef = ref<HTMLElement | null>(null)
 const testing = ref(false)
+
+useModalFocusTrap({
+  containerRef: disconnectModalRef,
+  isOpen: showDisconnectModal,
+  onEscape: () => {
+    if (!disconnecting.value) {
+      showDisconnectModal.value = false
+    }
+  },
+})
 const testFeedback = ref<InlineFeedback | null>(null)
 
 const folders = ref<GDriveFolder[]>([])
@@ -388,11 +400,12 @@ onMounted(() => {
       </div>
 
       <div class="space-y-1">
-        <label class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+        <label for="gdrive-redirect-uri" class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
           승인된 리디렉션 URI (Google Cloud Console에 그대로 등록)
         </label>
         <div class="flex flex-wrap gap-1.5">
           <input
+            id="gdrive-redirect-uri"
             v-model="redirectUri"
             type="text"
             placeholder="https://your-domain.com/api/admin/gdrive/callback"
@@ -417,8 +430,9 @@ onMounted(() => {
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div class="space-y-1">
-          <label class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">Client ID</label>
+          <label for="gdrive-client-id" class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">Client ID</label>
           <input
+            id="gdrive-client-id"
             v-model="clientId"
             type="text"
             placeholder="1234567890-xxx.apps.googleusercontent.com"
@@ -426,8 +440,9 @@ onMounted(() => {
           />
         </div>
         <div class="space-y-1">
-          <label class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">Client Secret</label>
+          <label for="gdrive-client-secret" class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">Client Secret</label>
           <input
+            id="gdrive-client-secret"
             v-model="clientSecret"
             type="password"
             autocomplete="new-password"
@@ -575,19 +590,21 @@ onMounted(() => {
     <!-- Disconnect Choice Modal -->
     <div
       v-if="showDisconnectModal"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 text-[var(--text-xs)]"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4 text-[var(--text-xs)]"
       @click.self="!disconnecting && (showDisconnectModal = false)"
     >
       <div
+        ref="disconnectModalRef"
         role="dialog"
         aria-modal="true"
         aria-label="Google Drive 연결 해제 방식 선택"
-        class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
+        class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <h3 class="text-[var(--text-sm)] font-semibold">Google Drive 연결 해제</h3>
           <button
             type="button"
+            aria-label="닫기"
             :disabled="disconnecting"
             class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             @click="showDisconnectModal = false"

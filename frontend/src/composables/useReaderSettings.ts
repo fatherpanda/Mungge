@@ -52,6 +52,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   const loading = ref(false)
   const saving = ref(false)
   const lastError = ref<string | null>(null)
+  let loadRequestSeq = 0
 
   const isWebtoonMode = computed(() => settings.value.readDirection === 'TB')
 
@@ -75,10 +76,12 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   }
 
   async function loadResolvedSettings(chapterId: number): Promise<void> {
+    const seq = ++loadRequestSeq
     loading.value = true
     lastError.value = null
     try {
       const data = await readerApi.resolveReaderSettings(chapterId)
+      if (seq !== loadRequestSeq) return
       if ('settings' in data && 'sources' in data) {
         settings.value = { ...DEFAULT_READER_SETTINGS, ...data.settings }
         sources.value = { ...DEFAULT_READER_SOURCES, ...data.sources }
@@ -86,10 +89,13 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         settings.value = { ...DEFAULT_READER_SETTINGS, ...data }
       }
     } catch {
+      if (seq !== loadRequestSeq) return
       lastError.value = '보기 설정을 불러오지 못해 기본값을 적용했습니다.'
       options.onError?.(lastError.value)
     } finally {
-      loading.value = false
+      if (seq === loadRequestSeq) {
+        loading.value = false
+      }
     }
   }
 

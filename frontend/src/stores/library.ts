@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import * as libraryApi from '@/api/library'
+import { isRequestCanceled } from '@/utils/error'
 import type {
   DashboardResponse,
   Library,
@@ -38,7 +39,13 @@ export const useLibraryStore = defineStore('library', () => {
   const cacheOnly = ref(false)
   const readStatus = ref<ReadStatusFilter>('ALL')
   const sortBy = ref<LibrarySortKey>('title')
-  const loading = ref(false)
+  const dashboardLoading = ref(false)
+  const librariesLoading = ref(false)
+  const seriesLoading = ref(false)
+  const loading = computed(
+    () => dashboardLoading.value || librariesLoading.value || seriesLoading.value,
+  )
+  let seriesAbortController: AbortController | null = null
 
   const activeLibrary = computed<Library | null>(() => {
     if (activeLibraryId.value === null) return null
@@ -73,41 +80,58 @@ export const useLibraryStore = defineStore('library', () => {
   })
 
   async function fetchDashboard(): Promise<DashboardResponse> {
-    loading.value = true
+    dashboardLoading.value = true
     try {
       const data = await libraryApi.getDashboard()
       dashboard.value = data
       return data
     } finally {
-      loading.value = false
+      dashboardLoading.value = false
     }
   }
 
   async function fetchLibraries(): Promise<Library[]> {
-    loading.value = true
+    librariesLoading.value = true
     try {
       const data = await libraryApi.getLibraries()
       libraries.value = data
       return data
     } finally {
-      loading.value = false
+      librariesLoading.value = false
     }
   }
 
   async function fetchSeries(): Promise<Series[]> {
-    loading.value = true
+    seriesAbortController?.abort()
+    const controller = new AbortController()
+    seriesAbortController = controller
+    seriesLoading.value = true
     try {
-      const data = await libraryApi.getSeriesList({
-        libraryId: activeLibraryId.value ?? undefined,
-        query: searchQuery.value.trim() || undefined,
-        cacheOnly: cacheOnly.value || undefined,
-        readStatus: readStatus.value !== 'ALL' ? readStatus.value : undefined,
-        sort: sortBy.value,
-      })
+      const data = await libraryApi.getSeriesList(
+        {
+          libraryId: activeLibraryId.value ?? undefined,
+          query: searchQuery.value.trim() || undefined,
+          cacheOnly: cacheOnly.value || undefined,
+          readStatus: readStatus.value !== 'ALL' ? readStatus.value : undefined,
+          sort: sortBy.value,
+        },
+        { signal: controller.signal },
+      )
+      if (seriesAbortController !== controller || controller.signal.aborted) {
+        return seriesList.value
+      }
       seriesList.value = data
       return data
+    } catch (err) {
+      if (isRequestCanceled(err) || controller.signal.aborted) {
+        return seriesList.value
+      }
+      throw err
     } finally {
-      loading.value = false
+      if (seriesAbortController === controller) {
+        seriesAbortController = null
+        seriesLoading.value = false
+      }
     }
   }
 
@@ -153,6 +177,23 @@ export const useLibraryStore = defineStore('library', () => {
     sortBy.value = 'title'
   }
 
+  function reset(): void {
+    seriesAbortController?.abort()
+    seriesAbortController = null
+    dashboard.value = {
+      onDeck: [],
+      recentlyAdded: [],
+      recentlyUpdated: [],
+    }
+    libraries.value = []
+    seriesList.value = []
+    smartFilters.value = []
+    dashboardLoading.value = false
+    librariesLoading.value = false
+    seriesLoading.value = false
+    resetFilters()
+  }
+
   return {
     dashboard,
     libraries,
@@ -164,6 +205,9 @@ export const useLibraryStore = defineStore('library', () => {
     cacheOnly,
     readStatus,
     sortBy,
+    dashboardLoading,
+    librariesLoading,
+    seriesLoading,
     loading,
     filteredSeries,
     fetchDashboard,
@@ -177,5 +221,6 @@ export const useLibraryStore = defineStore('library', () => {
     setActiveLibrary,
     setSearchQuery,
     resetFilters,
+    reset,
   }
 })

@@ -73,11 +73,19 @@ const activeComponent = computed(() => {
   <section class="space-y-5">
     <h1 class="text-[var(--text-base)] font-semibold">설정</h1>
 
-    <div class="flex overflow-x-auto whitespace-nowrap gap-1.5 pb-2 border-b border-[var(--border)] no-scrollbar">
+    <div
+      role="tablist"
+      aria-label="설정 섹션"
+      class="flex overflow-x-auto whitespace-nowrap gap-1.5 pb-2 border-b border-[var(--border)] no-scrollbar"
+    >
       <button
         v-for="tab in visibleTabs"
         :key="tab.id"
+        :id="`settings-tab-${tab.id}`"
         type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        :aria-controls="`settings-panel-${tab.id}`"
         class="px-3 py-1.5 rounded-[var(--radius-sm)] text-[var(--text-xs)] font-medium transition-colors shrink-0"
         :class="
           activeTab === tab.id
@@ -90,6 +98,12 @@ const activeComponent = computed(() => {
       </button>
     </div>
 
-    <component :is="activeComponent" />
+    <div
+      :id="`settings-panel-${activeTab}`"
+      role="tabpanel"
+      :aria-labelledby="`settings-tab-${activeTab}`"
+    >
+      <component :is="activeComponent" />
+    </div>
   </section>
 </template>

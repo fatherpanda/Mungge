@@ -47,7 +47,14 @@ async function handleSubmit(): Promise<void> {
         password: password.value,
       })
     }
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    const rawRedirect = route.query.redirect
+    const redirect =
+      typeof rawRedirect === 'string' &&
+      rawRedirect.startsWith('/') &&
+      !rawRedirect.startsWith('//') &&
+      !rawRedirect.startsWith('/login')
+        ? rawRedirect
+        : '/'
     await router.push(redirect)
   } catch {
     errorMessage.value = isSetupMode.value
@@ -98,7 +105,7 @@ async function handleSubmit(): Promise<void> {
             required
             autocomplete="username"
             placeholder="admin"
-            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]"
+            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
           />
         </div>
 
@@ -113,7 +120,7 @@ async function handleSubmit(): Promise<void> {
             required
             :autocomplete="isSetupMode ? 'new-password' : 'current-password'"
             :placeholder="isSetupMode ? '8자 이상 입력' : '비밀번호 입력'"
-            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]"
+            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
           />
         </div>
 
@@ -128,7 +135,7 @@ async function handleSubmit(): Promise<void> {
             required
             autocomplete="new-password"
             placeholder="비밀번호 재입력"
-            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]"
+            class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
           />
         </div>
 

@@ -15,10 +15,19 @@ app.use(router)
 const authStore = useAuthStore(pinia)
 setUnauthorizedHandler(() => {
   authStore.clearSession()
-  if (router.currentRoute.value.path !== '/login') {
-    router.push({
+  const current = router.currentRoute.value
+  if (current.path !== '/login') {
+    const raw = current.fullPath
+    const safeRedirect =
+      typeof raw === 'string' &&
+      raw.startsWith('/') &&
+      !raw.startsWith('//') &&
+      !raw.startsWith('/login')
+        ? raw
+        : undefined
+    void router.push({
       path: '/login',
-      query: { redirect: router.currentRoute.value.fullPath },
+      query: safeRedirect ? { redirect: safeRedirect } : undefined,
     })
   }
 })

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { createUser, deleteUser, getUsers, updateUser } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type { AgeRating, User, UserRole } from '@/types/models'
 
 const authStore = useAuthStore()
@@ -14,7 +16,24 @@ const errorMessage = ref<string | null>(null)
 const noticeMessage = ref<string | null>(null)
 
 const showModal = ref(false)
+const userModalRef = ref<HTMLElement | null>(null)
 const editingUser = ref<User | null>(null)
+const pendingDeleteUser = ref<User | null>(null)
+const deletingUser = ref(false)
+const deleteUserMessage = computed(() =>
+  pendingDeleteUser.value ? `"${pendingDeleteUser.value.username}" 계정을 삭제하시겠습니까?` : '',
+)
+
+useModalFocusTrap({
+  containerRef: userModalRef,
+  isOpen: showModal,
+  paused: () => pendingDeleteUser.value !== null,
+  onEscape: () => {
+    if (!submitting.value) {
+      showModal.value = false
+    }
+  },
+})
 const form = reactive<{
   username: string
   password: string
@@ -88,16 +107,25 @@ async function handleSubmit(): Promise<void> {
   }
 }
 
-async function handleDelete(user: User): Promise<void> {
-  if (!window.confirm(`"${user.username}" 계정을 삭제하시겠습니까?`)) return
+function requestDeleteUser(user: User): void {
+  pendingDeleteUser.value = user
+}
+
+async function confirmDeleteUser(): Promise<void> {
+  const user = pendingDeleteUser.value
+  if (!user || deletingUser.value) return
+  deletingUser.value = true
   errorMessage.value = null
   noticeMessage.value = null
   try {
     await deleteUser(user.id)
     users.value = users.value.filter((u) => u.id !== user.id)
     noticeMessage.value = `"${user.username}" 계정이 삭제되었습니다.`
+    pendingDeleteUser.value = null
   } catch {
     errorMessage.value = '사용자 삭제에 실패했습니다. (본인 또는 마지막 관리자 삭제 불가)'
+  } finally {
+    deletingUser.value = false
   }
 }
 
@@ -229,7 +257,7 @@ onMounted(() => {
                   type="button"
                   :disabled="authStore.user?.id === user.id"
                   class="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] disabled:opacity-40"
-                  @click="handleDelete(user)"
+                  @click="requestDeleteUser(user)"
                 >
                   삭제
                 </button>
@@ -248,14 +276,15 @@ onMounted(() => {
     <!-- Create / Edit User Modal -->
     <div
       v-if="showModal"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
-      @click.self="showModal = false"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
+      @click.self="!submitting && (showModal = false)"
     >
       <div
+        ref="userModalRef"
         role="dialog"
         aria-modal="true"
         :aria-label="editingUser ? '사용자 편집' : '새 사용자 추가'"
-        class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-xl p-5 space-y-4"
+        class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <h3 class="text-[var(--text-sm)] font-semibold">
@@ -273,8 +302,9 @@ onMounted(() => {
 
         <form class="space-y-3" @submit.prevent="handleSubmit">
           <div v-if="!editingUser" class="space-y-1">
-            <label class="block text-[var(--muted-foreground)]">계정 아이디</label>
+            <label for="user-modal-username" class="block text-[var(--muted-foreground)]">계정 아이디</label>
             <input
+              id="user-modal-username"
               v-model="form.username"
               type="text"
               required
@@ -284,10 +314,11 @@ onMounted(() => {
           </div>
 
           <div class="space-y-1">
-            <label class="block text-[var(--muted-foreground)]">
+            <label for="user-modal-password" class="block text-[var(--muted-foreground)]">
               {{ editingUser ? '새 비밀번호 (변경 시에만 입력)' : '비밀번호' }}
             </label>
             <input
+              id="user-modal-password"
               v-model="form.password"
               type="password"
               :required="!editingUser"
@@ -299,8 +330,9 @@ onMounted(() => {
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">역할</label>
+              <label for="user-modal-role" class="block text-[var(--muted-foreground)]">역할</label>
               <select
+                id="user-modal-role"
                 v-model="form.role"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
@@ -309,8 +341,9 @@ onMounted(() => {
               </select>
             </div>
             <div class="space-y-1">
-              <label class="block text-[var(--muted-foreground)]">연령 제한</label>
+              <label for="user-modal-age-rating" class="block text-[var(--muted-foreground)]">연령 제한</label>
               <select
+                id="user-modal-age-rating"
                 v-model="form.maxAgeRating"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
@@ -341,5 +374,16 @@ onMounted(() => {
         </form>
       </div>
     </div>
+
+    <ConfirmModal
+      :open="pendingDeleteUser !== null"
+      title="사용자 삭제"
+      :message="deleteUserMessage"
+      confirm-label="삭제"
+      :danger="true"
+      :loading="deletingUser"
+      @confirm="confirmDeleteUser"
+      @cancel="!deletingUser && (pendingDeleteUser = null)"
+    />
   </div>
 </template>
