@@ -37,12 +37,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -58,6 +60,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/series")
 public class SeriesController {
 
+    private static final Logger log = LoggerFactory.getLogger(SeriesController.class);
+
     private final SeriesRepository seriesRepository;
     private final VolumeRepository volumeRepository;
     private final ChapterRepository chapterRepository;
@@ -71,6 +75,7 @@ public class SeriesController {
     private final PageThumbnailService pageThumbnails;
     private final ChapterThumbnailBundleRepository thumbnailBundleRepository;
     private final ContentAccessService contentAccessService;
+    private final TransactionTemplate transactionTemplate;
 
     public SeriesController(
             SeriesRepository seriesRepository,
@@ -85,7 +90,8 @@ public class SeriesController {
             SmartFilterService smartFilterService,
             PageThumbnailService pageThumbnails,
             ChapterThumbnailBundleRepository thumbnailBundleRepository,
-            ContentAccessService contentAccessService
+            ContentAccessService contentAccessService,
+            PlatformTransactionManager transactionManager
     ) {
         this.seriesRepository = seriesRepository;
         this.volumeRepository = volumeRepository;
@@ -100,10 +106,11 @@ public class SeriesController {
         this.pageThumbnails = pageThumbnails;
         this.thumbnailBundleRepository = thumbnailBundleRepository;
         this.contentAccessService = contentAccessService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @GetMapping
-    public List<ApiDtos.SeriesDto> listSeries(
+    public ResponseEntity<List<ApiDtos.SeriesDto>> listSeries(
             @RequestParam(required = false) Long libraryId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false, defaultValue = "false") boolean cacheOnly,
@@ -113,24 +120,34 @@ public class SeriesController {
             @RequestParam(required = false) List<String> tags,
             @RequestParam(required = false) String readStatus,
             @RequestParam(required = false) Long smartFilterId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             Authentication authentication
     ) {
         long userId = resolveUserId(authentication);
+        SmartFilterCriteria criteria;
         if (smartFilterId != null) {
             SmartFilterService.SmartFilterDto filter = smartFilterService.getSmartFilter(userId, smartFilterId);
-            return smartFilterService.evaluate(userId, filter.criteria());
+            criteria = filter.criteria();
+        } else {
+            criteria = new SmartFilterCriteria(
+                    libraryId,
+                    query,
+                    statuses,
+                    ageRatings,
+                    tags,
+                    readStatus,
+                    cacheOnly,
+                    sort
+            );
         }
-        SmartFilterCriteria criteria = new SmartFilterCriteria(
-                libraryId,
-                query,
-                statuses,
-                ageRatings,
-                tags,
-                readStatus,
-                cacheOnly,
-                sort
-        );
-        return smartFilterService.evaluate(userId, criteria);
+        SmartFilterService.PagedSeriesResult paged = smartFilterService.evaluatePage(userId, criteria, page, size);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(paged.totalCount()))
+                .header("X-Page", String.valueOf(paged.page()))
+                .header("X-Page-Size", String.valueOf(paged.pageSize()))
+                .header("X-Has-More", String.valueOf(paged.hasMore()))
+                .body(paged.items());
     }
 
     @GetMapping("/{id}")
@@ -281,79 +298,89 @@ public class SeriesController {
     }
 
     @DeleteMapping("/{id}")
-    @Transactional
     public ResponseEntity<Void> deleteSeries(
             @PathVariable long id,
             @RequestParam(defaultValue = "false") boolean deleteRemote,
             Authentication authentication
     ) {
         requireAdmin(authentication);
-        SeriesEntity series = seriesRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
 
-        List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id);
-        List<Path> localFilesToDelete = new ArrayList<>();
-        List<StorageLocation> remoteLocationsToDelete = new ArrayList<>();
-        List<Long> chapterIds = new ArrayList<>(chapters.size());
+        // Commit DB deletion and release the single SQLite pool connection before any file/remote I/O.
+        SeriesDeletePlan deletePlan = transactionTemplate.execute(status -> {
+            SeriesEntity series = seriesRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
 
-        for (ChapterEntity ch : chapters) {
-            chapterIds.add(ch.getId());
-            if ("LOCAL".equalsIgnoreCase(ch.getStorageType()) || ch.isCached()) {
-                localFilesToDelete.add(cacheResolver.resolveChapterFilePath(ch));
-            }
-            if (deleteRemote && "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType())
-                    && ch.getGdriveFileId() != null && !ch.getGdriveFileId().isBlank()) {
-                remoteLocationsToDelete.add(new StorageLocation(
-                        StorageType.GDRIVE_ENC, null, ch.getGdriveFileId(), ch.getEncryptedName(), ch.getKeyId(), null
-                ));
-            }
-            // Reads DB metadata inside transaction and defers actual file/remote removal to afterCommit.
-            cacheResolver.deleteCoverFiles(ch.getId(), deleteRemote);
-        }
+            List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id);
+            List<Path> localFilesToDelete = new ArrayList<>();
+            List<StorageLocation> remoteLocationsToDelete = new ArrayList<>();
+            List<Long> chapterIds = new ArrayList<>(chapters.size());
 
-        if (deleteRemote && !chapterIds.isEmpty()) {
-            for (ChapterThumbnailBundleEntity bundle : thumbnailBundleRepository.findAllById(chapterIds)) {
-                remoteLocationsToDelete.add(new StorageLocation(
-                        StorageType.GDRIVE_ENC, null, bundle.getGdriveFileId(), bundle.getEncryptedName(), bundle.getKeyId(), null
-                ));
-            }
-        }
-
-        seriesRepository.delete(series);
-
-        Runnable externalCleanup = () -> {
-            for (Path localFile : localFilesToDelete) {
-                try {
-                    cacheResolver.removeCachedCoverFiles(localFile);
-                    Files.deleteIfExists(localFile);
-                } catch (IOException ignored) {
-                    // Best-effort local file cleanup
+            for (ChapterEntity ch : chapters) {
+                chapterIds.add(ch.getId());
+                if ("LOCAL".equalsIgnoreCase(ch.getStorageType()) || ch.isCached()) {
+                    localFilesToDelete.add(cacheResolver.resolveChapterFilePath(ch));
+                }
+                if (deleteRemote && "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType())
+                        && ch.getGdriveFileId() != null && !ch.getGdriveFileId().isBlank()) {
+                    remoteLocationsToDelete.add(new StorageLocation(
+                            StorageType.GDRIVE_ENC, null, ch.getGdriveFileId(), ch.getEncryptedName(), ch.getKeyId(), null
+                    ));
                 }
             }
-            for (StorageLocation location : remoteLocationsToDelete) {
-                try {
-                    storageProviderRegistry.getProvider(StorageType.GDRIVE_ENC).delete(location);
-                } catch (Exception ignored) {
-                    // Best-effort remote cleanup
-                }
-            }
-            for (Long chapterId : chapterIds) {
-                pageThumbnails.deleteChapterPreviews(chapterId, false);
-            }
-        };
 
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    externalCleanup.run();
+            List<StorageLocation> coverLocationsToDelete =
+                    cacheResolver.collectCoverDeleteTargets(chapterIds, deleteRemote);
+
+            if (deleteRemote && !chapterIds.isEmpty()) {
+                for (ChapterThumbnailBundleEntity bundle : thumbnailBundleRepository.findAllById(chapterIds)) {
+                    if (bundle.getGdriveFileId() != null && !bundle.getGdriveFileId().isBlank()) {
+                        remoteLocationsToDelete.add(new StorageLocation(
+                                StorageType.GDRIVE_ENC, null, bundle.getGdriveFileId(), bundle.getEncryptedName(), bundle.getKeyId(), null
+                        ));
+                    }
                 }
-            });
-        } else {
-            externalCleanup.run();
+            }
+
+            seriesRepository.delete(series);
+            seriesRepository.flush();
+
+            return new SeriesDeletePlan(
+                    List.copyOf(localFilesToDelete),
+                    List.copyOf(coverLocationsToDelete),
+                    List.copyOf(remoteLocationsToDelete),
+                    List.copyOf(chapterIds)
+            );
+        });
+
+        if (deletePlan != null) {
+            runExternalCleanupAfterSeriesDelete(id, deletePlan);
         }
 
         return ResponseEntity.noContent().build();
+    }
+
+    private void runExternalCleanupAfterSeriesDelete(long seriesId, SeriesDeletePlan plan) {
+        for (Path localFile : plan.localFilesToDelete()) {
+            try {
+                cacheResolver.removeCachedCoverFiles(localFile);
+                Files.deleteIfExists(localFile);
+            } catch (IOException | RuntimeException e) {
+                log.warn("Failed to delete local chapter file after deleting series {}: path={}",
+                        seriesId, localFile, e);
+            }
+        }
+        cacheResolver.deleteCoverLocations(plan.coverLocationsToDelete());
+        for (StorageLocation location : plan.remoteLocationsToDelete()) {
+            try {
+                storageProviderRegistry.getProvider(StorageType.GDRIVE_ENC).delete(location);
+            } catch (Exception e) {
+                log.warn("Failed to delete remote Drive file after deleting series {}: gdriveFileId={}, encryptedName={}",
+                        seriesId, location.gdriveFileId(), location.encryptedName(), e);
+            }
+        }
+        for (Long chapterId : plan.chapterIds()) {
+            pageThumbnails.deleteChapterPreviews(chapterId, false);
+        }
     }
 
     @PostMapping("/merge")
@@ -449,6 +476,14 @@ public class SeriesController {
 
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private record SeriesDeletePlan(
+            List<Path> localFilesToDelete,
+            List<StorageLocation> coverLocationsToDelete,
+            List<StorageLocation> remoteLocationsToDelete,
+            List<Long> chapterIds
+    ) {
     }
 
     public record SeriesUpdateRequest(

@@ -27,7 +27,7 @@ openssl rand -base64 32
 openssl rand -hex 32
 ```
 
-Open `.env` and set `MANHWA_MASTER_KEY` to the output of `openssl rand -base64 32` and `MANHWA_JWT_SECRET` to the output of `openssl rand -hex 32`. Keep a separate copy of `MANHWA_MASTER_KEY` somewhere safe. It is required to restore encrypted files and backups. Leave the Google Drive settings empty for a local-only installation.
+Open `.env` and set `MANHWA_MASTER_KEY` to the output of `openssl rand -base64 32` and `MANHWA_JWT_SECRET` to the output of `openssl rand -hex 32`. `MANHWA_JWT_SECRET` must be at least 32 bytes; startup fails fast if it is missing or shorter than 32 bytes. Keep a separate copy of `MANHWA_MASTER_KEY` somewhere safe. It is required to restore encrypted files and backups. Leave the Google Drive settings empty for a local-only installation.
 
 ### 2. Start the server
 
@@ -50,5 +50,13 @@ To use an existing folder on your NAS, add a mount such as `- /path/to/comics:/c
 
 - **Health and logs** — Use `/api/health` to check the server. If it fails to start, run `docker compose logs manhwa-cloud`.
 - **Stop and back up** — Run `docker compose down` to stop the server. Back up `data/`, which holds the database and app data, along with `.env` and any comic folders you mounted separately.
+- **Non-root container & existing volume ownership (NAS upgrades)** — The container runs as non-root user `manhwa` (default `UID:GID = 1000:1000`, configurable via `MANHWA_UID` and `MANHWA_GID` in `.env`). When upgrading from a legacy `root:root` image, inspect writable paths (`data/db`, `data/cache`, `data/thumbnails`, `data/backups`, `data/local-storage`) and adjust ownership before starting:
+  ```sh
+  ls -ldn data data/db data/cache data/thumbnails data/backups data/local-storage
+  docker compose down
+  sudo chown -R 1000:1000 data
+  docker compose up -d
+  ```
+  If you encounter `Permission denied` or `SQLITE_READONLY` errors on startup, stop the container, run the `chown` command above to align ownership with `MANHWA_UID:MANHWA_GID`, and start it again.
 - **Google Drive** — Open **Settings (설정) → Google Drive & Cache (Google Drive · 캐시)**. Register the displayed redirect URI in your Google Cloud OAuth configuration. Save the client ID and client secret in Mungge, connect your Google account, and enable encrypted Google Drive storage in the library you want to sync.
 - **External readers** — Open **Settings (설정) → Account & OPDS (계정 · OPDS)** to copy the catalog URL and generate an API key.

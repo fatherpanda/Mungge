@@ -318,6 +318,20 @@ public class ChapterCacheResolver {
         }
     }
 
+    public List<StorageLocation> collectCoverDeleteTargets(long chapterId, boolean deleteRemote) {
+        return coverFiles != null ? coverFiles.collectDeleteTargets(chapterId, deleteRemote) : List.of();
+    }
+
+    public List<StorageLocation> collectCoverDeleteTargets(List<Long> chapterIds, boolean deleteRemote) {
+        return coverFiles != null ? coverFiles.collectDeleteTargets(chapterIds, deleteRemote) : List.of();
+    }
+
+    public void deleteCoverLocations(List<StorageLocation> locations) {
+        if (coverFiles != null && locations != null && !locations.isEmpty()) {
+            coverFiles.deleteLocations(locations);
+        }
+    }
+
     public void deleteCoverFiles(long chapterId, boolean deleteRemote) {
         if (coverFiles != null) {
             coverFiles.delete(chapterId, deleteRemote);

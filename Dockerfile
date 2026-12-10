@@ -51,10 +51,13 @@ RUN set -eux; \
 WORKDIR /app
 COPY --from=backend-builder /workspace/backend/target/manhwa-cloud-*.jar /app/app.jar
 
-RUN addgroup -S manhwa \
-    && adduser -S -G manhwa manhwa \
-    && mkdir -p /data/db /data/thumbnails /data/cache/.tmp /data/watch /data/backups \
-    && chown -R manhwa:manhwa /app /data
+ARG MANHWA_UID=1000
+ARG MANHWA_GID=1000
+
+RUN addgroup -g "${MANHWA_GID}" -S manhwa \
+    && adduser -u "${MANHWA_UID}" -S -G manhwa manhwa \
+    && mkdir -p /data/db /data/thumbnails /data/cache/.tmp /data/watch /data/backups /data/local-storage \
+    && chown -R "${MANHWA_UID}:${MANHWA_GID}" /app /data
 
 USER manhwa
 

@@ -2,6 +2,7 @@ package com.fnthero.manhwacloud.api;
 
 import com.fnthero.manhwacloud.domain.ChapterEntity;
 import com.fnthero.manhwacloud.domain.ChapterRepository;
+import com.fnthero.manhwacloud.domain.LibraryEntity;
 import com.fnthero.manhwacloud.domain.LibraryRepository;
 import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
@@ -80,8 +81,14 @@ public class KavitaController {
 
     @GetMapping({"/api/Library/libraries", "/api/library/libraries"})
     public List<LibraryResult> libraries() {
-        return libraries.findAll().stream()
-                .map(library -> new LibraryResult(library.getId(), library.getName(), persistence.getWatchPaths(library)))
+        List<LibraryEntity> allLibraries = libraries.findAll();
+        Map<Long, List<String>> watchPathsByLibraryId = persistence.getWatchPathsByLibraryIds(allLibraries);
+        return allLibraries.stream()
+                .map(library -> new LibraryResult(
+                        library.getId(),
+                        library.getName(),
+                        watchPathsByLibraryId.getOrDefault(library.getId(), List.of())
+                ))
                 .toList();
     }
 

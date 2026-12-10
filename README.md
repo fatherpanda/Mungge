@@ -27,7 +27,7 @@ openssl rand -base64 32
 openssl rand -hex 32
 ```
 
-`.env`를 열고 첫 번째 출력값을 `MANHWA_MASTER_KEY`에, 두 번째 출력값을 `MANHWA_JWT_SECRET`에 붙여 넣습니다. `MANHWA_MASTER_KEY`는 암호화된 파일과 백업을 복원하는 데 필요하므로 따로 안전하게 보관하세요. 첫 설치는 Google Drive 항목을 비워 두고 진행할 수 있습니다.
+`.env`를 열고 첫 번째 출력값을 `MANHWA_MASTER_KEY`에, 두 번째 출력값을 `MANHWA_JWT_SECRET`에 붙여 넣습니다. `MANHWA_JWT_SECRET`은 32바이트 이상이어야 하며, 비어 있거나 32바이트 미만이면 서버 기동이 즉시 중단됩니다. `MANHWA_MASTER_KEY`는 암호화된 파일과 백업을 복원하는 데 필요하므로 따로 안전하게 보관하세요. 첫 설치는 Google Drive 항목을 비워 두고 진행할 수 있습니다.
 
 ### 2. 서버 시작하기
 
@@ -50,5 +50,13 @@ docker compose ps
 
 - **상태와 로그** — `/api/health`에서 서버 상태를 확인하고, 시작에 실패하면 `docker compose logs manhwa-cloud`로 원인을 확인합니다.
 - **중지와 백업** — `docker compose down`으로 서버를 중지합니다. 데이터베이스와 앱 데이터는 설치 폴더의 `data/`에 보관됩니다. 백업할 때는 이 폴더와 `.env`, 별도로 마운트한 만화 폴더도 챙기세요.
+- **비루트 컨테이너와 기존 볼륨 호환성 (NAS 업그레이드)** — 컨테이너는 비루트 `manhwa` 계정(기본 `UID:GID = 1000:1000`, `.env`의 `MANHWA_UID`/`MANHWA_GID`로 변경 가능)으로 실행됩니다. 이전 `root:root` 이미지에서 업그레이드할 때는 쓰기 경로(`data/db`, `data/cache`, `data/thumbnails`, `data/backups`, `data/local-storage`)의 소유권을 먼저 확인하고 필요 시 조정한 뒤 기동하세요:
+  ```sh
+  ls -ldn data data/db data/cache data/thumbnails data/backups data/local-storage
+  docker compose down
+  sudo chown -R 1000:1000 data
+  docker compose up -d
+  ```
+  권한 오류(`Permission denied` / `SQLITE_READONLY`)가 발생하면 위 `chown` 명령으로 소유권을 맞춘 뒤 컨테이너를 다시 시작합니다.
 - **Google Drive** — **설정 → Google Drive · 캐시**에서 표시된 리디렉션 URI를 Google Cloud OAuth 설정에 등록합니다. 발급한 Client ID와 Client Secret을 Mungge에 저장하고 계정을 연결한 뒤, 원하는 라이브러리에서 **클라우드(Google Drive) 암호화 연동**을 켭니다.
 - **외부 리더** — **설정 → 계정 · OPDS**에서 카탈로그 주소를 복사하고 API 키를 발급합니다.

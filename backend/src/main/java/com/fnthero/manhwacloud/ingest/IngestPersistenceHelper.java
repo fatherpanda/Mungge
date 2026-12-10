@@ -22,6 +22,8 @@ import com.fnthero.manhwacloud.storage.UploadResult;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -87,6 +89,43 @@ public class IngestPersistenceHelper {
             return List.of(library.getWatchPath().trim());
         }
         return List.of();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<String>> getWatchPathsByLibraryIds(Collection<LibraryEntity> libraries) {
+        if (libraries == null || libraries.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> libraryIds = libraries.stream()
+                .map(LibraryEntity::getId)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        Map<Long, List<String>> foldersByLibrary = new HashMap<>();
+        if (!libraryIds.isEmpty()) {
+            for (LibraryFolderEntity folder : libraryFolderRepository.findByLibraryIdInOrderByIdAsc(libraryIds)) {
+                if (folder.getPath() != null && !folder.getPath().isBlank()) {
+                    foldersByLibrary.computeIfAbsent(folder.getLibraryId(), k -> new ArrayList<>())
+                            .add(folder.getPath());
+                }
+            }
+        }
+        Map<Long, List<String>> result = new HashMap<>();
+        for (LibraryEntity library : libraries) {
+            Long libraryId = library.getId();
+            if (libraryId == null) {
+                continue;
+            }
+            List<String> folderPaths = foldersByLibrary.get(libraryId);
+            if (folderPaths != null && !folderPaths.isEmpty()) {
+                result.put(libraryId, List.copyOf(folderPaths));
+            } else if (library.getWatchPath() != null && !library.getWatchPath().isBlank()) {
+                result.put(libraryId, List.of(library.getWatchPath().trim()));
+            } else {
+                result.put(libraryId, List.of());
+            }
+        }
+        return result;
     }
 
     @Transactional

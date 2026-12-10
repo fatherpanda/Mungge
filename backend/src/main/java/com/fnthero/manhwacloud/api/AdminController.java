@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -238,11 +237,25 @@ public class AdminController {
     }
 
     @GetMapping("/ingest/jobs")
-    public List<ApiDtos.IngestJobDto> listIngestJobs(@RequestParam(defaultValue = "200") int limit) {
+    public ResponseEntity<List<ApiDtos.IngestJobDto>> listIngestJobs(
+            @RequestParam(defaultValue = "200") int limit,
+            @RequestParam(defaultValue = "0") long offset
+    ) {
         int clampedLimit = Math.max(1, Math.min(limit, 1000));
-        return ingestJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, clampedLimit)).stream()
+        long clampedOffset = Math.max(0L, offset);
+        List<IngestJobEntity> fetched = ingestJobRepository.findPageOrderByCreatedAtDescIdDesc(
+                clampedLimit + 1,
+                clampedOffset
+        );
+        boolean hasMore = fetched.size() > clampedLimit;
+        List<ApiDtos.IngestJobDto> jobs = (hasMore ? fetched.subList(0, clampedLimit) : fetched).stream()
                 .map(ApiDtos.IngestJobDto::from)
                 .toList();
+        long totalCount = ingestJobRepository.count();
+        return ResponseEntity.ok()
+                .header("X-Total-Count", Long.toString(totalCount))
+                .header("X-Has-More", Boolean.toString(hasMore))
+                .body(jobs);
     }
 
     @GetMapping("/backups")

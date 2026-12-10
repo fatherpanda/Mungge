@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.locks.Lock;
@@ -257,25 +258,59 @@ public class ChapterCoverFileService {
         return archive.startsWith(properties.cacheDir()) || archive.startsWith(properties.localStorageDir());
     }
 
+    public List<StorageLocation> collectDeleteTargets(long chapterId, boolean deleteRemote) {
+        return covers.findById(chapterId)
+                .map(cover -> toDeleteLocations(cover, deleteRemote))
+                .orElseGet(List::of);
+    }
+
+    public List<StorageLocation> collectDeleteTargets(List<Long> chapterIds, boolean deleteRemote) {
+        if (chapterIds == null || chapterIds.isEmpty()) {
+            return List.of();
+        }
+        List<StorageLocation> targets = new ArrayList<>();
+        for (ChapterCoverFileEntity cover : covers.findAllById(chapterIds)) {
+            targets.addAll(toDeleteLocations(cover, deleteRemote));
+        }
+        return targets;
+    }
+
+    public void deleteLocations(List<StorageLocation> locations) {
+        if (locations == null || locations.isEmpty()) {
+            return;
+        }
+        for (StorageLocation location : locations) {
+            deleteQuietly(location);
+        }
+    }
+
     public void delete(long chapterId, boolean deleteRemote) {
-        covers.findById(chapterId).ifPresent(cover -> {
-            Runnable cleanup = () -> {
-                deleteQuietly(StorageLocation.local(cover.getLocalPath()));
-                if (deleteRemote && cover.getGdriveFileId() != null) {
-                    deleteQuietly(remoteLocation(cover));
+        List<StorageLocation> targets = collectDeleteTargets(chapterId, deleteRemote);
+        if (targets.isEmpty()) {
+            return;
+        }
+        Runnable cleanup = () -> deleteLocations(targets);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
                 }
-            };
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        cleanup.run();
-                    }
-                });
-            } else {
-                cleanup.run();
-            }
-        });
+            });
+        } else {
+            cleanup.run();
+        }
+    }
+
+    private List<StorageLocation> toDeleteLocations(ChapterCoverFileEntity cover, boolean deleteRemote) {
+        List<StorageLocation> locations = new ArrayList<>(2);
+        if (cover.getLocalPath() != null && !cover.getLocalPath().isBlank()) {
+            locations.add(StorageLocation.local(cover.getLocalPath()));
+        }
+        if (deleteRemote && cover.getGdriveFileId() != null && !cover.getGdriveFileId().isBlank()) {
+            locations.add(remoteLocation(cover));
+        }
+        return locations;
     }
 
     private Path localPath(ChapterCoverFileEntity cover) {
@@ -312,7 +347,8 @@ public class ChapterCoverFileService {
         try {
             storage.getProvider(location.storageType()).delete(location);
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not remove managed cover file", e);
+            log.warn("Could not remove managed cover file: type={}, localPath={}, gdriveFileId={}",
+                    location.storageType(), location.localPath(), location.gdriveFileId(), e);
         }
     }
 

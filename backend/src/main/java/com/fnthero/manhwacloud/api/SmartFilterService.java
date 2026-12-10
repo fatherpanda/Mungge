@@ -38,6 +38,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class SmartFilterService {
 
     private static final Logger log = LoggerFactory.getLogger(SmartFilterService.class);
+    public static final int DEFAULT_PAGE_SIZE = 50;
+    public static final int MAX_PAGE_SIZE = 500;
+
+    public record PagedSeriesResult(
+            List<ApiDtos.SeriesDto> items,
+            long totalCount,
+            int page,
+            int pageSize,
+            boolean hasMore
+    ) {
+    }
 
     public record SmartFilterDto(
             long id,
@@ -78,8 +89,37 @@ public class SmartFilterService {
 
     @Transactional(readOnly = true)
     public List<ApiDtos.SeriesDto> evaluate(long userId, SmartFilterCriteria criteria) {
-        EvaluationContext context = buildEvaluationContext(userId);
-        return evaluate(criteria, context);
+        SmartFilterCriteria normalized = normalizeCriteria(criteria);
+        EvaluationContext context = buildEvaluationContext(userId, normalized);
+        return evaluate(normalized, context);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedSeriesResult evaluatePage(
+            long userId,
+            SmartFilterCriteria criteria,
+            Integer page,
+            Integer size
+    ) {
+        SmartFilterCriteria normalized = normalizeCriteria(criteria);
+        EvaluationContext context = buildEvaluationContext(userId, normalized);
+        List<SeriesEntity> matched = filterAndSort(normalized, context);
+        int total = matched.size();
+
+        if (page == null && size == null) {
+            return new PagedSeriesResult(toSeriesDtos(matched, context), total, 0, total, false);
+        }
+
+        int effectivePage = page != null ? Math.max(0, page) : 0;
+        int effectiveSize = size != null
+                ? Math.min(MAX_PAGE_SIZE, Math.max(1, size))
+                : DEFAULT_PAGE_SIZE;
+        long fromIndexLong = (long) effectivePage * effectiveSize;
+        int fromIndex = fromIndexLong >= total ? total : (int) fromIndexLong;
+        int toIndex = Math.min(total, fromIndex + effectiveSize);
+        List<SeriesEntity> slice = fromIndex < toIndex ? matched.subList(fromIndex, toIndex) : List.of();
+        boolean hasMore = toIndex < total;
+        return new PagedSeriesResult(toSeriesDtos(slice, context), total, effectivePage, effectiveSize, hasMore);
     }
 
     @Transactional(readOnly = true)
@@ -268,15 +308,28 @@ public class SmartFilterService {
     }
 
     private EvaluationContext buildEvaluationContext(long userId) {
+        return buildEvaluationContext(userId, null);
+    }
+
+    private EvaluationContext buildEvaluationContext(long userId, SmartFilterCriteria criteria) {
         ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
-        List<SeriesEntity> allSeries = seriesRepository.findAll().stream()
+        Long libraryId = criteria != null ? criteria.libraryId() : null;
+        List<SeriesEntity> candidateSeries = (libraryId != null)
+                ? seriesRepository.findByLibraryIdOrderBySortTitleAsc(libraryId)
+                : seriesRepository.findAll();
+        List<SeriesEntity> allSeries = candidateSeries.stream()
                 .filter(access::canAccessSeries)
                 .toList();
         if (allSeries.isEmpty()) {
             return EvaluationContext.empty();
         }
-        List<ChapterEntity> allChapters = chapterRepository.findAll();
-        List<ReadingProgressEntity> userProgress = (userId > 0)
+        List<ChapterEntity> allChapters = (libraryId != null)
+                ? chapterRepository.findByLibraryIdOrderByIdAsc(libraryId)
+                : chapterRepository.findAll();
+        boolean needsUserProgress = userId > 0 && (criteria == null
+                || !"ALL".equalsIgnoreCase(criteria.readStatus())
+                || "progress".equalsIgnoreCase(criteria.sort()));
+        List<ReadingProgressEntity> userProgress = needsUserProgress
                 ? progressRepository.findByIdUserIdOrderByLastReadAtDesc(userId)
                 : List.of();
         return buildEvaluationContext(allSeries, allChapters, userProgress);
@@ -344,6 +397,11 @@ public class SmartFilterService {
     }
 
     private List<ApiDtos.SeriesDto> evaluate(SmartFilterCriteria rawCriteria, EvaluationContext context) {
+        List<SeriesEntity> matched = filterAndSort(rawCriteria, context);
+        return toSeriesDtos(matched, context);
+    }
+
+    private List<SeriesEntity> filterAndSort(SmartFilterCriteria rawCriteria, EvaluationContext context) {
         if (context.allSeries().isEmpty()) {
             return List.of();
         }
@@ -394,9 +452,15 @@ public class SmartFilterService {
 
         Comparator<SeriesEntity> comparator = buildSortComparator(criteria.sort(), context.lastReadBySeries());
         matched.sort(comparator);
+        return matched;
+    }
 
-        List<ApiDtos.SeriesDto> result = new ArrayList<>(matched.size());
-        for (SeriesEntity series : matched) {
+    private List<ApiDtos.SeriesDto> toSeriesDtos(List<SeriesEntity> seriesList, EvaluationContext context) {
+        if (seriesList.isEmpty()) {
+            return List.of();
+        }
+        List<ApiDtos.SeriesDto> result = new ArrayList<>(seriesList.size());
+        for (SeriesEntity series : seriesList) {
             int[] counts = context.chapterCountsBySeries().getOrDefault(series.getId(), new int[]{0, 0});
             List<String> tags = context.tagsBySeries().getOrDefault(series.getId(), List.of());
             result.add(ApiDtos.SeriesDto.from(series, counts[0], counts[1], tags));

@@ -3,8 +3,15 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        MANHWA_UID: ${MANHWA_UID:-1000}
+        MANHWA_GID: ${MANHWA_GID:-1000}
     image: manhwa-cloud:latest
     container_name: manhwa-cloud
+    # Runs as non-root `manhwa` (default UID:GID = 1000:1000).
+    # Ensure writable paths under ./data (db, cache, thumbnails, backups, local-storage)
+    # are owned by this UID:GID (e.g. `sudo chown -R 1000:1000 ./data`).
+    user: "${MANHWA_UID:-1000}:${MANHWA_GID:-1000}"
     restart: unless-stopped
     ports:
       - "${MANHWA_PORT:-8080}:8080"
@@ -17,7 +24,8 @@ services:
       MANHWA_CACHE_MAX_GB: ${MANHWA_CACHE_MAX_GB:-20}
       MANHWA_CACHE_TTL_DAYS: ${MANHWA_CACHE_TTL_DAYS:-7}
       MANHWA_CACHE_MIN_FREE_GB: ${MANHWA_CACHE_MIN_FREE_GB:-5}
-      MANHWA_JWT_SECRET: ${MANHWA_JWT_SECRET:-}
+      # Startup fails fast if MANHWA_JWT_SECRET is missing or shorter than 32 bytes.
+      MANHWA_JWT_SECRET: ${MANHWA_JWT_SECRET:?MANHWA_JWT_SECRET must be configured with at least 32 bytes (copy .env.example to .env)}
       MANHWA_MASTER_KEY: ${MANHWA_MASTER_KEY:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
