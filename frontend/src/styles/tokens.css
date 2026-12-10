@@ -1,0 +1,339 @@
+/* ==========================================================================
+   manhwa-cloud Design Tokens
+   - Dark-first, high-contrast, reading-focused design system
+   - Compatible with Tailwind CSS v3/v4 arbitrary var() utilities
+   - No decorative gradients, no neon accents; manga covers & pages take focus
+   - SSOT: doc/design/tokens.css
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* ------------------------------------------------------------------------
+     1. Semantic Colors — Dark Theme (Default)
+     ------------------------------------------------------------------------ */
+  /* Surfaces */
+  --background: #0f1115;
+  --bg-subtle: #13161c;
+  --sidebar: #15181e;
+  --card: #1a1d24;
+  --card-hover: #20242d;
+  --elevated: #21252f;
+  --overlay-backdrop: rgba(0, 0, 0, 0.65);
+
+  /* Borders & Dividers */
+  --border: #2a2f3a;
+  --card-border: #232732;
+  --border-strong: #3b4252;
+
+  /* Typography / Foreground */
+  --foreground: #eef0f4;
+  --muted-foreground: #9aa2b1;
+  --subtle-foreground: #6f7787;
+  --placeholder: #626a79;
+
+  /* Primary Accent (Restrained Steel-Sky Blue — WCAG AA 4.6:1 with #fff) */
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-foreground: #ffffff;
+  --primary-subtle: rgba(2, 132, 199, 0.16);
+  --primary-border: rgba(56, 189, 248, 0.35);
+
+  /* Links & Focus */
+  --link: #38bdf8;
+  --link-hover: #7dd3fc;
+  --focus-ring: #38bdf8;
+
+  /* Status Colors (Practical, Non-Neon) */
+  --success: #10b981;
+  --success-foreground: #34d399;
+  --success-subtle: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(16, 185, 129, 0.32);
+
+  --warning: #f59e0b;
+  --warning-foreground: #fbbf24;
+  --warning-subtle: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(245, 158, 11, 0.32);
+
+  --danger: #ef4444;
+  --danger-foreground: #f87171;
+  --danger-subtle: rgba(239, 68, 68, 0.14);
+  --danger-border: rgba(239, 68, 68, 0.32);
+
+  --info: #38bdf8;
+  --info-foreground: #7dd3fc;
+  --info-subtle: rgba(56, 189, 248, 0.14);
+  --info-border: rgba(56, 189, 248, 0.32);
+
+  /* Reader Settings Inheritance Scope Badges (1차 라이브러리 / 2차 시리즈 / 3차 책) */
+  --scope-library-bg: rgba(148, 163, 184, 0.14);
+  --scope-library-fg: #cbd5e1;
+  --scope-library-border: rgba(148, 163, 184, 0.30);
+
+  --scope-series-bg: rgba(245, 158, 11, 0.14);
+  --scope-series-fg: #fcd34d;
+  --scope-series-border: rgba(245, 158, 11, 0.32);
+
+  --scope-chapter-bg: rgba(14, 165, 233, 0.18);
+  --scope-chapter-fg: #7dd3fc;
+  --scope-chapter-border: rgba(56, 189, 248, 0.38);
+
+  /* Storage Badges */
+  --badge-cache-bg: #059669;
+  --badge-cache-fg: #ffffff;
+  --badge-gdrive-bg: rgba(24, 24, 27, 0.88);
+  --badge-gdrive-fg: #d4d4d8;
+
+  /* ------------------------------------------------------------------------
+     2. Reader Dedicated Tokens (Always Dark-Immersion by Default)
+     ------------------------------------------------------------------------ */
+  /* 3 Viewer Background Themes */
+  --reader-bg-black: #111215;  /* 다크 블랙 (기본, OLED 친화/저눈부심) */
+  --reader-bg-gray: #27272a;   /* 다크 그레이 (흑백 만화 여백 경계 완화) */
+  --reader-bg-sepia: #2b2620;  /* 세피아 다크 (장시간 독서/스캔본 조화) */
+  --reader-bg: var(--reader-bg-black);
+
+  /* Reader Chrome & Controls */
+  --reader-chrome-bg: rgba(24, 26, 32, 0.95);
+  --reader-chrome-border: rgba(255, 255, 255, 0.10);
+  --reader-popup-bg: #1c1f26;
+  --reader-popup-border: rgba(255, 255, 255, 0.14);
+  --reader-drawer-bg: #181a20;
+  --reader-toast-bg: #23262f;
+  --reader-text: #f3f4f6;
+  --reader-text-muted: rgba(243, 244, 246, 0.62);
+  --reader-control-bg: rgba(255, 255, 255, 0.08);
+  --reader-control-hover: rgba(255, 255, 255, 0.16);
+  --reader-control-border: rgba(255, 255, 255, 0.15);
+
+  /* ------------------------------------------------------------------------
+     3. Typography Tokens
+     ------------------------------------------------------------------------ */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+
+  --text-2xs: 0.6875rem; /* 11px — 뱃지, 암호화 파일명, 보조 카운터 */
+  --text-xs: 0.75rem;    /* 12px — UI 컨트롤, 테이블, 카드 메타 (기본 밀도) */
+  --text-sm: 0.875rem;   /* 14px — 섹션 소제목, 카드 타이틀, 모달 헤더 */
+  --text-base: 1rem;     /* 16px — 페이지 섹션 제목, 대시보드 헤더 */
+  --text-lg: 1.125rem;   /* 18px — KPI 수치, 스토리지 용량 */
+  --text-xl: 1.25rem;    /* 20px — 시리즈 상세 타이틀 */
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+
+  /* ------------------------------------------------------------------------
+     4. Spacing & Layout Tokens (4px Base Grid)
+     ------------------------------------------------------------------------ */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --header-height: 56px;
+  --sidebar-width: 224px;
+  --reader-topbar-height: 52px;
+  --reader-bottombar-height: 48px;
+  --reader-drawer-width: 288px;
+  --content-max-width: 1280px;
+  --modal-max-width: 448px;
+
+  /* ------------------------------------------------------------------------
+     5. Border Radius Tokens (Crisp & Practical)
+     ------------------------------------------------------------------------ */
+  --radius-xs: 2px;
+  --radius-sm: 4px;      /* 버튼, 인풋, 뱃지, 탭 */
+  --radius-md: 6px;      /* 내부 패널, 리스트 아이템 */
+  --radius-lg: 8px;      /* 카드, 모달, 팝업 */
+  --radius-xl: 12px;     /* 플로팅 액션 바 */
+  --radius-full: 9999px; /* 상태 점, 프로그레스 캡 */
+
+  /* ------------------------------------------------------------------------
+     6. Elevation / Shadow Tokens (Restrained)
+     ------------------------------------------------------------------------ */
+  --shadow-none: none;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  /* ------------------------------------------------------------------------
+     7. Z-Index Layer Scale
+     ------------------------------------------------------------------------ */
+  --z-base: 0;
+  --z-sticky: 20;        /* 테이블 헤더, 섹션 고정 요소 */
+  --z-header: 30;        /* 글로벌 상단 앱 바 */
+  --z-action-bar: 35;    /* MANUAL_FLAT 수동 선택·묶기 플로팅 액션 바 */
+  --z-drawer: 40;        /* 모바일 사이드바 드로어 */
+  --z-modal: 45;         /* 일반 모달 (시리즈 보기 설정, 라이브러리 편집 등) */
+  --z-reader: 50;        /* 전체 화면 만화 뷰어 오버레이 */
+  --z-reader-drawer: 55; /* 뷰어 내부 권/챕터 목록 드로어 */
+  --z-reader-popup: 60;  /* 뷰어 전용 보기 설정 팝업 */
+  --z-toast: 70;         /* 뷰어/글로벌 토스트 알림 */
+
+  /* ------------------------------------------------------------------------
+     8. Motion Tokens
+     ------------------------------------------------------------------------ */
+  --duration-fast: 140ms;
+  --duration-normal: 220ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ==========================================================================
+   Light Theme Override ([data-theme="light"])
+   - Opt-in light mode for daytime library browsing
+   - Reader stage remains dark-first unless user selects another reader bg
+   ========================================================================== */
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --background: #f4f6f8;
+  --bg-subtle: #ebeff4;
+  --sidebar: #ffffff;
+  --card: #ffffff;
+  --card-hover: #f8fafc;
+  --elevated: #ffffff;
+  --overlay-backdrop: rgba(15, 23, 42, 0.48);
+
+  /* Borders & Dividers */
+  --border: #dce1ea;
+  --card-border: #eaedf3;
+  --border-strong: #bfc7d5;
+
+  /* Typography / Foreground */
+  --foreground: #141821;
+  --muted-foreground: #525c6e;
+  --subtle-foreground: #717c8f;
+  --placeholder: #8a94a6;
+
+  /* Primary Accent */
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-foreground: #ffffff;
+  --primary-subtle: rgba(2, 132, 199, 0.10);
+  --primary-border: rgba(2, 132, 199, 0.28);
+
+  /* Links & Focus */
+  --link: #0369a1;
+  --link-hover: #075985;
+  --focus-ring: #0284c7;
+
+  /* Status Colors (Tuned for Light Surface Contrast >= 4.5:1) */
+  --success: #059669;
+  --success-foreground: #047857;
+  --success-subtle: rgba(5, 150, 105, 0.10);
+  --success-border: rgba(5, 150, 105, 0.28);
+
+  --warning: #d97706;
+  --warning-foreground: #b45309;
+  --warning-subtle: rgba(217, 119, 6, 0.10);
+  --warning-border: rgba(217, 119, 6, 0.28);
+
+  --danger: #dc2626;
+  --danger-foreground: #b91c1c;
+  --danger-subtle: rgba(220, 38, 38, 0.10);
+  --danger-border: rgba(220, 38, 38, 0.28);
+
+  --info: #0284c7;
+  --info-foreground: #0369a1;
+  --info-subtle: rgba(2, 132, 199, 0.10);
+  --info-border: rgba(2, 132, 199, 0.28);
+
+  /* Reader Settings Inheritance Scope Badges */
+  --scope-library-bg: #eef2f6;
+  --scope-library-fg: #475569;
+  --scope-library-border: #cbd5e1;
+
+  --scope-series-bg: #fef3c7;
+  --scope-series-fg: #92400e;
+  --scope-series-border: #fcd34d;
+
+  --scope-chapter-bg: #e0f2fe;
+  --scope-chapter-fg: #0369a1;
+  --scope-chapter-border: #7dd3fc;
+
+  /* Storage Badges */
+  --badge-cache-bg: #059669;
+  --badge-cache-fg: #ffffff;
+  --badge-gdrive-bg: rgba(30, 41, 59, 0.85);
+  --badge-gdrive-fg: #f1f5f9;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.10);
+  --shadow-modal: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+
+/* ==========================================================================
+   Reader Dark Theme Scope Isolation (.reader-theme-scope)
+   - Forces dark-immersion semantic tokens inside the reader even when the
+     global app is in [data-theme="light"], guaranteeing >= 4.5:1 contrast.
+   ========================================================================== */
+.reader-theme-scope,
+[data-theme="light"] .reader-theme-scope {
+  color-scheme: dark;
+
+  --bg-subtle: #13161c;
+  --link: #38bdf8;
+  --link-hover: #7dd3fc;
+  --info-foreground: #7dd3fc;
+  --primary-subtle: rgba(2, 132, 199, 0.16);
+  --primary-border: rgba(56, 189, 248, 0.35);
+
+  --scope-library-bg: rgba(148, 163, 184, 0.14);
+  --scope-library-fg: #cbd5e1;
+  --scope-library-border: rgba(148, 163, 184, 0.30);
+
+  --scope-series-bg: rgba(245, 158, 11, 0.14);
+  --scope-series-fg: #fcd34d;
+  --scope-series-border: rgba(245, 158, 11, 0.32);
+
+  --scope-chapter-bg: rgba(14, 165, 233, 0.18);
+  --scope-chapter-fg: #7dd3fc;
+  --scope-chapter-border: rgba(56, 189, 248, 0.38);
+
+  --badge-cache-bg: #059669;
+  --badge-cache-fg: #ffffff;
+  --badge-gdrive-bg: rgba(24, 24, 27, 0.88);
+  --badge-gdrive-fg: #d4d4d8;
+}
+
+/* ==========================================================================
+   Base Utility Helpers (Shared Contracts)
+   ========================================================================== */
+.cover-ratio {
+  aspect-ratio: 2 / 3;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

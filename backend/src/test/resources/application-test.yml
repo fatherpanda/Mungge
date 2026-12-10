@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    driver-class-name: org.sqlite.JDBC
+    url: jdbc:sqlite:${manhwa.data-dir}/db/manhwa-test.db?journal_mode=WAL&transaction_mode=IMMEDIATE
+    hikari:
+      pool-name: ManhwaSqliteTestPool
+      maximum-pool-size: 1
+      minimum-idle: 1
+      connection-init-sql: "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000; PRAGMA synchronous=NORMAL;"
+  jpa:
+    database-platform: com.fnthero.manhwacloud.config.ManhwaSqliteDialect
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+manhwa:
+  data-dir: ${MANHWA_TEST_DATA_DIR:target/test-data}
+  cache:
+    max-gb: 2
+    ttl-days: 7
+    min-free-gb: 1
+  security:
+    jwt-secret: test-jwt-secret-key-at-least-32-bytes-long-for-hs256
+  crypto:
+    master-key: dGVzdC1tYXN0ZXIta2V5LTMyLWJ5dGVzLTAwMDAwMDA=

@@ -1,0 +1,426 @@
+package com.fnthero.manhwacloud.api;
+
+import com.fnthero.manhwacloud.cache.ChapterCacheResolver;
+import com.fnthero.manhwacloud.cache.PageThumbnailService;
+import com.fnthero.manhwacloud.domain.ChapterEntity;
+import com.fnthero.manhwacloud.domain.ChapterRepository;
+import com.fnthero.manhwacloud.domain.ReadingProgressEntity;
+import com.fnthero.manhwacloud.domain.ReadingProgressRepository;
+import com.fnthero.manhwacloud.domain.ReadingProgressRevisionRepository;
+import com.fnthero.manhwacloud.domain.SeriesEntity;
+import com.fnthero.manhwacloud.domain.SeriesRepository;
+import com.fnthero.manhwacloud.domain.VolumeEntity;
+import com.fnthero.manhwacloud.domain.VolumeRepository;
+import com.fnthero.manhwacloud.metadata.SeriesTagService;
+import com.fnthero.manhwacloud.reader.ReaderSettingsResolver;
+import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.storage.StorageLocation;
+import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
+import com.fnthero.manhwacloud.storage.StorageType;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/series")
+public class SeriesController {
+
+    private final SeriesRepository seriesRepository;
+    private final VolumeRepository volumeRepository;
+    private final ChapterRepository chapterRepository;
+    private final ReadingProgressRepository progressRepository;
+    private final ReadingProgressRevisionRepository readingProgressRevisions;
+    private final ReaderSettingsResolver readerSettingsResolver;
+    private final ChapterCacheResolver cacheResolver;
+    private final StorageProviderRegistry storageProviderRegistry;
+    private final SeriesTagService seriesTagService;
+    private final SmartFilterService smartFilterService;
+    private final PageThumbnailService pageThumbnails;
+
+    public SeriesController(
+            SeriesRepository seriesRepository,
+            VolumeRepository volumeRepository,
+            ChapterRepository chapterRepository,
+            ReadingProgressRepository progressRepository,
+            ReadingProgressRevisionRepository readingProgressRevisions,
+            ReaderSettingsResolver readerSettingsResolver,
+            ChapterCacheResolver cacheResolver,
+            StorageProviderRegistry storageProviderRegistry,
+            SeriesTagService seriesTagService,
+            SmartFilterService smartFilterService,
+            PageThumbnailService pageThumbnails
+    ) {
+        this.seriesRepository = seriesRepository;
+        this.volumeRepository = volumeRepository;
+        this.chapterRepository = chapterRepository;
+        this.progressRepository = progressRepository;
+        this.readingProgressRevisions = readingProgressRevisions;
+        this.readerSettingsResolver = readerSettingsResolver;
+        this.cacheResolver = cacheResolver;
+        this.storageProviderRegistry = storageProviderRegistry;
+        this.seriesTagService = seriesTagService;
+        this.smartFilterService = smartFilterService;
+        this.pageThumbnails = pageThumbnails;
+    }
+
+    @GetMapping
+    public List<ApiDtos.SeriesDto> listSeries(
+            @RequestParam(required = false) Long libraryId,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false, defaultValue = "false") boolean cacheOnly,
+            @RequestParam(required = false, defaultValue = "title") String sort,
+            @RequestParam(required = false) List<String> statuses,
+            @RequestParam(required = false) List<String> ageRatings,
+            @RequestParam(required = false) List<String> tags,
+            @RequestParam(required = false) String readStatus,
+            @RequestParam(required = false) Long smartFilterId,
+            Authentication authentication
+    ) {
+        long userId = resolveUserId(authentication);
+        if (smartFilterId != null) {
+            SmartFilterService.SmartFilterDto filter = smartFilterService.getSmartFilter(userId, smartFilterId);
+            return smartFilterService.evaluate(userId, filter.criteria());
+        }
+        SmartFilterCriteria criteria = new SmartFilterCriteria(
+                libraryId,
+                query,
+                statuses,
+                ageRatings,
+                tags,
+                readStatus,
+                cacheOnly,
+                sort
+        );
+        return smartFilterService.evaluate(userId, criteria);
+    }
+
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    public ApiDtos.SeriesDetailResponseDto getSeriesDetail(
+            @PathVariable long id,
+            Authentication authentication
+    ) {
+        long userId = resolveUserId(authentication);
+        SeriesEntity series = seriesRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
+
+        List<ChapterEntity> allChapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id);
+        Map<Long, Long> revisions = userId > 0 ? readingProgressRevisions.findByUserAndSeries(userId, id) : Map.of();
+        Map<Long, ApiDtos.ReadingProgressDto> progressByChapter = new HashMap<>();
+        if (userId > 0 && !allChapters.isEmpty()) {
+            List<Long> chapterIds = allChapters.stream().map(ChapterEntity::getId).toList();
+            for (ReadingProgressEntity p : progressRepository.findByIdUserIdAndIdChapterIdIn(userId, chapterIds)) {
+                progressByChapter.put(p.getId().getChapterId(), ApiDtos.ReadingProgressDto.from(p));
+            }
+        }
+
+        List<ApiDtos.ChapterDto> chapterDtos = allChapters.stream()
+                .map(ch -> ApiDtos.ChapterDto.from(ch, progressByChapter.get(ch.getId()),
+                        userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
+                .toList();
+
+        List<VolumeEntity> volumes = volumeRepository.findBySeriesIdOrderByVolumeNumberAsc(id);
+        List<ApiDtos.VolumeDto> volumeDtos = volumes.stream()
+                .map(vol -> {
+                    List<ApiDtos.ChapterDto> volChapters = chapterRepository.findByVolumeIdOrderByChapterNumberAsc(vol.getId())
+                            .stream()
+                            .map(ch -> ApiDtos.ChapterDto.from(ch, progressByChapter.get(ch.getId()),
+                                    userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
+                            .toList();
+                    return ApiDtos.VolumeDto.from(vol, volChapters);
+                })
+                .toList();
+
+        ReaderSettingsResolver.ResolvedSettings resolvedSettings =
+                readerSettingsResolver.resolveForSeries(series.getLibraryId(), series.getId(), userId).settings();
+
+        int cloudSyncedChapters = (int) allChapters.stream()
+                .filter(ch -> "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType()))
+                .count();
+        List<String> tags = seriesTagService.getTagsBySeriesId(series.getId());
+
+        return new ApiDtos.SeriesDetailResponseDto(
+                ApiDtos.SeriesDto.from(series, allChapters.size(), cloudSyncedChapters, tags),
+                volumeDtos,
+                chapterDtos,
+                resolvedSettings
+        );
+    }
+
+    @PutMapping("/{id}")
+    @Transactional
+    public ApiDtos.SeriesDto updateSeries(
+            @PathVariable long id,
+            @Valid @RequestBody SeriesUpdateRequest request,
+            Authentication authentication
+    ) {
+        requireAdmin(authentication);
+        SeriesEntity series = seriesRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
+        String title = request.title().trim();
+        if (series.isTitleLocked() && !Boolean.FALSE.equals(request.titleLocked()) && !series.getTitle().equals(title)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Unlock the title before editing it");
+        }
+        if (series.getSourceTitle() == null) {
+            series.setSourceTitle(series.getTitle());
+        }
+        series.setTitle(title);
+        if (request.titleLocked() != null) {
+            series.setTitleLocked(request.titleLocked());
+        }
+        if (request.coverLocked() != null) {
+            series.setCoverLocked(request.coverLocked());
+        }
+        series.setSortTitle(blankToNull(request.sortTitle()) != null ? request.sortTitle().trim().toLowerCase(Locale.ROOT) : title.toLowerCase(Locale.ROOT));
+        series.setLocalizedTitle(blankToNull(request.localizedTitle()));
+        series.setAuthor(blankToNull(request.author()));
+        series.setArtist(blankToNull(request.artist()));
+        series.setPublisher(blankToNull(request.publisher()));
+        series.setSummary(blankToNull(request.summary()));
+        if (blankToNull(request.publicationStatus()) != null) {
+            series.setPublicationStatus(request.publicationStatus().trim().toUpperCase(Locale.ROOT));
+        }
+        if (blankToNull(request.ageRating()) != null) {
+            series.setAgeRating(request.ageRating().trim().toUpperCase(Locale.ROOT));
+        }
+        SeriesEntity saved = seriesRepository.save(series);
+        if (request.tags() != null) {
+            seriesTagService.syncSeriesTags(saved.getId(), request.tags());
+        }
+        List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(saved.getId());
+        int cloudSyncedChapters = (int) chapters.stream()
+                .filter(ch -> "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType()))
+                .count();
+        List<String> tags = seriesTagService.getTagsBySeriesId(saved.getId());
+        return ApiDtos.SeriesDto.from(saved, chapters.size(), cloudSyncedChapters, tags);
+    }
+
+    @PutMapping("/bulk")
+    @Transactional
+    public Map<String, Integer> updateSeriesInBulk(
+            @Valid @RequestBody SeriesBulkUpdateRequest request,
+            Authentication authentication
+    ) {
+        requireAdmin(authentication);
+        Set<Long> seriesIds = Set.copyOf(request.seriesIds());
+        List<SeriesEntity> series = seriesRepository.findAllById(seriesIds);
+        if (series.size() != seriesIds.size()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "One or more selected series no longer exist");
+        }
+        List<String> addTags = request.addTags() == null ? List.of() : request.addTags();
+        Set<String> removeTags = request.removeTags() == null ? Set.of() : request.removeTags().stream()
+                .map(tag -> tag.trim().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        boolean updateTags = !addTags.isEmpty() || !removeTags.isEmpty();
+        if (request.author() == null && request.publicationStatus() == null && !updateTags) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one field to update");
+        }
+        Map<Long, List<String>> existingTags = updateTags ? seriesTagService.getTagsBySeriesIds(seriesIds) : Map.of();
+        for (SeriesEntity item : series) {
+            if (request.author() != null) {
+                item.setAuthor(blankToNull(request.author()));
+            }
+            if (request.publicationStatus() != null) {
+                item.setPublicationStatus(request.publicationStatus());
+            }
+            if (updateTags) {
+                List<String> tags = new ArrayList<>(existingTags.getOrDefault(item.getId(), List.of()));
+                tags.removeIf(tag -> removeTags.contains(tag.toLowerCase(Locale.ROOT)));
+                tags.addAll(addTags);
+                seriesTagService.syncSeriesTags(item.getId(), tags);
+            }
+        }
+        return Map.of("updatedCount", series.size());
+    }
+
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<Void> deleteSeries(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "false") boolean deleteRemote,
+            Authentication authentication
+    ) {
+        requireAdmin(authentication);
+        SeriesEntity series = seriesRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
+        for (ChapterEntity ch : chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id)) {
+            if ("LOCAL".equalsIgnoreCase(ch.getStorageType()) || ch.isCached()) {
+                try {
+                    Path localFile = cacheResolver.resolveChapterFilePath(ch);
+                    cacheResolver.removeCachedCoverFiles(localFile);
+                    Files.deleteIfExists(localFile);
+                } catch (IOException ignored) {
+                    // Best-effort local file cleanup
+                }
+            }
+            if (deleteRemote && "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType())
+                    && ch.getGdriveFileId() != null && !ch.getGdriveFileId().isBlank()) {
+                try {
+                    storageProviderRegistry.getProvider(StorageType.GDRIVE_ENC).delete(new StorageLocation(
+                            StorageType.GDRIVE_ENC, null, ch.getGdriveFileId(), ch.getEncryptedName(), ch.getKeyId(), null
+                    ));
+                } catch (Exception ignored) {
+                    // Best-effort remote cleanup
+                }
+            }
+            pageThumbnails.deleteChapterPreviews(ch.getId(), deleteRemote);
+            cacheResolver.deleteCoverFiles(ch.getId(), deleteRemote);
+        }
+        seriesRepository.delete(series);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/merge")
+    @Transactional
+    public ApiDtos.SeriesDto mergeSeries(
+            @Valid @RequestBody SeriesMergeRequest request,
+            Authentication authentication
+    ) {
+        requireAdmin(authentication);
+        SeriesEntity target = seriesRepository.findById(request.targetSeriesId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Target series not found: " + request.targetSeriesId()));
+
+        for (Long sourceId : request.sourceSeriesIds()) {
+            if (sourceId == null || sourceId.equals(target.getId())) {
+                continue;
+            }
+            SeriesEntity source = seriesRepository.findById(sourceId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Source series not found: " + sourceId));
+
+            List<VolumeEntity> sourceVolumes = volumeRepository.findBySeriesIdOrderByVolumeNumberAsc(sourceId);
+            for (VolumeEntity sourceVol : sourceVolumes) {
+                Optional<VolumeEntity> existingTargetVol = volumeRepository.findBySeriesIdAndVolumeNumber(
+                        target.getId(), sourceVol.getVolumeNumber()
+                );
+                if (existingTargetVol.isPresent()) {
+                    Long targetVolId = existingTargetVol.get().getId();
+                    List<ChapterEntity> volChapters = chapterRepository.findByVolumeIdOrderByChapterNumberAsc(sourceVol.getId());
+                    for (ChapterEntity ch : volChapters) {
+                        ch.setSeriesId(target.getId());
+                        ch.setVolumeId(targetVolId);
+                        chapterRepository.save(ch);
+                    }
+                    volumeRepository.delete(sourceVol);
+                } else {
+                    sourceVol.setSeriesId(target.getId());
+                    volumeRepository.save(sourceVol);
+                    List<ChapterEntity> volChapters = chapterRepository.findByVolumeIdOrderByChapterNumberAsc(sourceVol.getId());
+                    for (ChapterEntity ch : volChapters) {
+                        ch.setSeriesId(target.getId());
+                        chapterRepository.save(ch);
+                    }
+                }
+            }
+
+            if (!target.isCoverLocked() && (target.getCoverPath() == null || target.getCoverPath().isBlank())
+                    && source.getCoverPath() != null && !source.getCoverPath().isBlank()) {
+                target.setCoverPath(source.getCoverPath());
+            }
+
+            List<String> sourceTags = seriesTagService.getTagsBySeriesId(sourceId);
+            if (!sourceTags.isEmpty()) {
+                List<String> mergedTags = new ArrayList<>(seriesTagService.getTagsBySeriesId(target.getId()));
+                mergedTags.addAll(sourceTags);
+                seriesTagService.syncSeriesTags(target.getId(), mergedTags);
+            }
+
+            seriesRepository.delete(source);
+        }
+
+        List<ChapterEntity> targetChapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(target.getId());
+        int totalPages = targetChapters.stream()
+                .mapToInt(ChapterEntity::getTotalPages)
+                .sum();
+        int cloudSyncedChapters = (int) targetChapters.stream()
+                .filter(ch -> "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType()))
+                .count();
+        target.setTotalPages(totalPages);
+        SeriesEntity saved = seriesRepository.save(target);
+        return ApiDtos.SeriesDto.from(
+                saved,
+                targetChapters.size(),
+                cloudSyncedChapters,
+                seriesTagService.getTagsBySeriesId(saved.getId())
+        );
+    }
+
+    private static long resolveUserId(Authentication authentication) {
+        return (authentication != null && authentication.getPrincipal() instanceof AuthenticatedUser u)
+                ? u.userId()
+                : 0L;
+    }
+
+    private static void requireAdmin(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUser user)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        if (!user.isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator role required");
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    public record SeriesUpdateRequest(
+            @NotBlank String title,
+            String sortTitle,
+            String localizedTitle,
+            String author,
+            String artist,
+            String publisher,
+            String summary,
+            String publicationStatus,
+            String ageRating,
+            List<String> tags,
+            Boolean titleLocked,
+            Boolean coverLocked
+    ) {
+    }
+
+    public record SeriesBulkUpdateRequest(
+            @NotEmpty List<@NotNull @Positive Long> seriesIds,
+            String author,
+            @Pattern(regexp = "ONGOING|COMPLETED|HIATUS") String publicationStatus,
+            List<@NotBlank String> addTags,
+            List<@NotBlank String> removeTags
+    ) {
+    }
+
+    public record SeriesMergeRequest(
+            @NotNull Long targetSeriesId,
+            @NotEmpty List<Long> sourceSeriesIds
+    ) {
+    }
+}

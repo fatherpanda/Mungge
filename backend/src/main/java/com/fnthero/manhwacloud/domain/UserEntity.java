@@ -1,0 +1,68 @@
+package com.fnthero.manhwacloud.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Entity
+@Table(name = "users")
+@Getter
+@Setter
+@NoArgsConstructor
+public class UserEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true)
+    private String username;
+
+    @Column(name = "password_hash", nullable = false)
+    private String passwordHash;
+
+    @Column(nullable = false)
+    private String role = "USER";
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
+    @Column(name = "api_key_hash", unique = true)
+    private String apiKeyHash;
+
+    @Column(name = "max_age_rating", nullable = false)
+    private String maxAgeRating = "ADULT";
+
+    // Updated independently of account and credential changes by UserRepository.
+    @Column(name = "default_library_view", nullable = false, updatable = false)
+    private String defaultLibraryView = "grid";
+
+    @Column(name = "created_at", nullable = false)
+    private String createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private String updatedAt;
+
+    @PrePersist
+    void prePersist() {
+        String now = Instant.now().toString();
+        if (createdAt == null) {
+            createdAt = now;
+        }
+        updatedAt = now;
+    }
+
+    @PreUpdate
+    void preUpdate() {
+        updatedAt = Instant.now().toString();
+    }
+}
