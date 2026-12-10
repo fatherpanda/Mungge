@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as libraryApi from '@/api/library'
 import { getTitleIndexLabel, useLibraryStore } from '@/stores/library'
-import type { DashboardResponse, Library, Series } from '@/types/models'
+import type { DashboardResponse, Library, Series, SmartFilterItem } from '@/types/models'
 
 vi.mock('@/api/library', () => ({
   getDashboard: vi.fn(),
@@ -49,6 +49,19 @@ function makeLibrary(overrides: Partial<Library> = {}): Library {
     watchPath: '/manga',
     deleteSourceAfterIngest: false,
     createdAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeSmartFilter(overrides: Partial<SmartFilterItem> = {}): SmartFilterItem {
+  return {
+    id: 1,
+    name: '완결 작품',
+    criteria: { statuses: ['COMPLETED'] },
+    pinned: true,
+    sortOrder: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
   }
 }
@@ -184,6 +197,71 @@ describe('useLibraryStore', () => {
     expect(store.cacheOnly).toBe(false)
     expect(store.readStatus).toBe('ALL')
     expect(store.sortBy).toBe('title')
+    expect(store.dashboardLoading).toBe(false)
+    expect(store.librariesLoading).toBe(false)
+    expect(store.seriesLoading).toBe(false)
+    expect(store.loading).toBe(false)
+  })
+
+  it('aborts in-flight dashboard, libraries, smartFilters, and series fetches on reset and ignores delayed responses', async () => {
+    const store = useLibraryStore()
+    const signals: Record<string, AbortSignal | undefined> = {}
+    let resolveDashboard!: (value: DashboardResponse) => void
+    let resolveLibraries!: (value: Library[]) => void
+    let resolveSmartFilters!: (value: SmartFilterItem[]) => void
+    let resolveSeries!: (value: Series[]) => void
+
+    vi.mocked(libraryApi.getDashboard).mockImplementation((options) => {
+      signals.dashboard = options?.signal
+      return new Promise<DashboardResponse>((resolve) => { resolveDashboard = resolve })
+    })
+    vi.mocked(libraryApi.getLibraries).mockImplementation((options) => {
+      signals.libraries = options?.signal
+      return new Promise<Library[]>((resolve) => { resolveLibraries = resolve })
+    })
+    vi.mocked(libraryApi.getSmartFilters).mockImplementation((options) => {
+      signals.smartFilters = options?.signal
+      return new Promise<SmartFilterItem[]>((resolve) => { resolveSmartFilters = resolve })
+    })
+    vi.mocked(libraryApi.getSeriesList).mockImplementation((_params, options) => {
+      signals.series = options?.signal
+      return new Promise<Series[]>((resolve) => { resolveSeries = resolve })
+    })
+
+    const pDash = store.fetchDashboard()
+    const pLibs = store.fetchLibraries()
+    const pFilters = store.fetchSmartFilters()
+    const pSeries = store.fetchSeries()
+
+    expect(signals.dashboard?.aborted).toBe(false)
+    expect(signals.libraries?.aborted).toBe(false)
+    expect(signals.smartFilters?.aborted).toBe(false)
+    expect(signals.series?.aborted).toBe(false)
+
+    // 로그아웃 / 계정 전환으로 reset() 호출
+    store.reset()
+
+    expect(signals.dashboard?.aborted).toBe(true)
+    expect(signals.libraries?.aborted).toBe(true)
+    expect(signals.smartFilters?.aborted).toBe(true)
+    expect(signals.series?.aborted).toBe(true)
+
+    // reset 이후 뒤늦게 도착한 이전 계정 응답
+    resolveDashboard({
+      onDeck: [],
+      recentlyAdded: [makeSeries({ id: 101, title: '이전 계정 작품' })],
+      recentlyUpdated: [],
+    })
+    resolveLibraries([makeLibrary({ id: 101, name: '이전 계정 라이브러리' })])
+    resolveSmartFilters([makeSmartFilter({ id: 101, name: '이전 계정 필터' })])
+    resolveSeries([makeSeries({ id: 101, title: '이전 계정 작품' })])
+
+    await Promise.all([pDash, pLibs, pFilters, pSeries])
+
+    expect(store.dashboard).toEqual({ onDeck: [], recentlyAdded: [], recentlyUpdated: [] })
+    expect(store.libraries).toEqual([])
+    expect(store.smartFilters).toEqual([])
+    expect(store.seriesList).toEqual([])
     expect(store.dashboardLoading).toBe(false)
     expect(store.librariesLoading).toBe(false)
     expect(store.seriesLoading).toBe(false)

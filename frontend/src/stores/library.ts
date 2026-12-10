@@ -45,7 +45,11 @@ export const useLibraryStore = defineStore('library', () => {
   const loading = computed(
     () => dashboardLoading.value || librariesLoading.value || seriesLoading.value,
   )
+  let resetEpoch = 0
+  let dashboardAbortController: AbortController | null = null
+  let librariesAbortController: AbortController | null = null
   let seriesAbortController: AbortController | null = null
+  let smartFiltersAbortController: AbortController | null = null
 
   const activeLibrary = computed<Library | null>(() => {
     if (activeLibraryId.value === null) return null
@@ -80,30 +84,61 @@ export const useLibraryStore = defineStore('library', () => {
   })
 
   async function fetchDashboard(): Promise<DashboardResponse> {
+    dashboardAbortController?.abort()
+    const controller = new AbortController()
+    const epoch = resetEpoch
+    dashboardAbortController = controller
     dashboardLoading.value = true
     try {
-      const data = await libraryApi.getDashboard()
+      const data = await libraryApi.getDashboard({ signal: controller.signal })
+      if (epoch !== resetEpoch || dashboardAbortController !== controller || controller.signal.aborted) {
+        return dashboard.value
+      }
       dashboard.value = data
       return data
+    } catch (err) {
+      if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
+        return dashboard.value
+      }
+      throw err
     } finally {
-      dashboardLoading.value = false
+      if (dashboardAbortController === controller) {
+        dashboardAbortController = null
+        dashboardLoading.value = false
+      }
     }
   }
 
   async function fetchLibraries(): Promise<Library[]> {
+    librariesAbortController?.abort()
+    const controller = new AbortController()
+    const epoch = resetEpoch
+    librariesAbortController = controller
     librariesLoading.value = true
     try {
-      const data = await libraryApi.getLibraries()
+      const data = await libraryApi.getLibraries({ signal: controller.signal })
+      if (epoch !== resetEpoch || librariesAbortController !== controller || controller.signal.aborted) {
+        return libraries.value
+      }
       libraries.value = data
       return data
+    } catch (err) {
+      if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
+        return libraries.value
+      }
+      throw err
     } finally {
-      librariesLoading.value = false
+      if (librariesAbortController === controller) {
+        librariesAbortController = null
+        librariesLoading.value = false
+      }
     }
   }
 
   async function fetchSeries(): Promise<Series[]> {
     seriesAbortController?.abort()
     const controller = new AbortController()
+    const epoch = resetEpoch
     seriesAbortController = controller
     seriesLoading.value = true
     try {
@@ -117,13 +152,13 @@ export const useLibraryStore = defineStore('library', () => {
         },
         { signal: controller.signal },
       )
-      if (seriesAbortController !== controller || controller.signal.aborted) {
+      if (epoch !== resetEpoch || seriesAbortController !== controller || controller.signal.aborted) {
         return seriesList.value
       }
       seriesList.value = data
       return data
     } catch (err) {
-      if (isRequestCanceled(err) || controller.signal.aborted) {
+      if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
         return seriesList.value
       }
       throw err
@@ -136,9 +171,27 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   async function fetchSmartFilters(): Promise<SmartFilterItem[]> {
-    const data = await libraryApi.getSmartFilters()
-    smartFilters.value = data
-    return data
+    smartFiltersAbortController?.abort()
+    const controller = new AbortController()
+    const epoch = resetEpoch
+    smartFiltersAbortController = controller
+    try {
+      const data = await libraryApi.getSmartFilters({ signal: controller.signal })
+      if (epoch !== resetEpoch || smartFiltersAbortController !== controller || controller.signal.aborted) {
+        return smartFilters.value
+      }
+      smartFilters.value = data
+      return data
+    } catch (err) {
+      if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
+        return smartFilters.value
+      }
+      throw err
+    } finally {
+      if (smartFiltersAbortController === controller) {
+        smartFiltersAbortController = null
+      }
+    }
   }
 
   async function createLibrary(payload: LibraryUpsertPayload): Promise<Library> {
@@ -178,8 +231,15 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   function reset(): void {
+    resetEpoch += 1
+    dashboardAbortController?.abort()
+    dashboardAbortController = null
+    librariesAbortController?.abort()
+    librariesAbortController = null
     seriesAbortController?.abort()
     seriesAbortController = null
+    smartFiltersAbortController?.abort()
+    smartFiltersAbortController = null
     dashboard.value = {
       onDeck: [],
       recentlyAdded: [],

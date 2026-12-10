@@ -1,36 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { previewSourceCleanup } from '@/api/library'
 import { useLibraryStore } from '@/stores/library'
-import DirectoryPickerModal from '@/components/settings/DirectoryPickerModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import LibraryFormModal from '@/components/settings/LibraryFormModal.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type {
-  GroupingMode,
   Library,
   LibraryScanReport,
   LibraryType,
   LibraryUpsertPayload,
-  PageSize,
-  ReadDirection,
   SourceCleanupTarget,
 } from '@/types/models'
 
 const libraryStore = useLibraryStore()
 
 const showModal = ref(false)
-const libraryModalRef = ref<HTMLElement | null>(null)
+const editingLibrary = ref<Library | null>(null)
 const cleanupModalRef = ref<HTMLElement | null>(null)
 const scanReportModalRef = ref<HTMLElement | null>(null)
 const deleteModalRef = ref<HTMLElement | null>(null)
-const editingId = ref<number | null>(null)
 const submitting = ref(false)
 const scanningId = ref<number | null>(null)
 const bulkRunning = ref(false)
 const showBulkMenu = ref(false)
 const selectedIds = ref<number[]>([])
 const feedback = ref<string | null>(null)
-const showDirectoryPicker = ref(false)
-const pickingFolderIndex = ref<number | null>(null)
 const deleteTargetIds = ref<number[] | null>(null)
 const deleteConfirmTitle = ref('')
 const deleteRemoteFiles = ref(false)
@@ -48,28 +43,6 @@ const cleanupSections = [
   { status: 'READY', label: '바로 정리할 수 있는 원본' },
   { status: 'AFTER_INGEST', label: '등록에 성공하면 정리할 원본' },
 ] as const
-
-const form = reactive<{
-  name: string
-  type: LibraryType
-  groupingMode: GroupingMode
-  useCloudStorage: boolean
-  watchPaths: string[]
-  deleteSourceAfterIngest: boolean
-  defaultReadDirection: ReadDirection
-  defaultPageSize: PageSize
-  defaultFirstPageSingle: boolean
-}>({
-  name: '',
-  type: 'MANGA',
-  groupingMode: 'AUTO_SERIES',
-  useCloudStorage: false,
-  watchPaths: ['/data/test'],
-  deleteSourceAfterIngest: true,
-  defaultReadDirection: 'RTL',
-  defaultPageSize: 2,
-  defaultFirstPageSingle: true,
-})
 
 const allSelected = computed(
   () =>
@@ -126,32 +99,13 @@ function toggleSelect(id: number): void {
 }
 
 function openCreateModal(): void {
-  editingId.value = null
-  form.name = ''
-  form.type = 'MANGA'
-  form.groupingMode = 'AUTO_SERIES'
-  form.useCloudStorage = false
-  form.watchPaths = ['/data/test']
-  form.deleteSourceAfterIngest = true
-  form.defaultReadDirection = 'RTL'
-  form.defaultPageSize = 2
-  form.defaultFirstPageSingle = true
+  editingLibrary.value = null
   modalFeedback.value = null
   showModal.value = true
 }
 
 function openEditModal(lib: Library): void {
-  editingId.value = lib.id
-  form.name = lib.name
-  form.type = lib.type
-  form.groupingMode = lib.groupingMode
-  form.useCloudStorage = lib.defaultStorageType === 'GDRIVE_ENC'
-  const existingFolders = getLibraryFolders(lib)
-  form.watchPaths = existingFolders.length > 0 ? [...existingFolders] : ['']
-  form.deleteSourceAfterIngest = lib.deleteSourceAfterIngest
-  form.defaultReadDirection = lib.type === 'WEBTOON' ? 'TB' : 'RTL'
-  form.defaultPageSize = lib.type === 'WEBTOON' ? 1 : 2
-  form.defaultFirstPageSingle = true
+  editingLibrary.value = lib
   modalFeedback.value = null
   showModal.value = true
 }
@@ -161,41 +115,12 @@ function closeModal(): void {
   showModal.value = false
 }
 
-function addFolderSlot(): void {
-  form.watchPaths.push('')
-}
-
-function removeFolderSlot(index: number): void {
-  form.watchPaths.splice(index, 1)
-  if (form.watchPaths.length === 0) {
-    form.watchPaths.push('')
-  }
-}
-
-function openDirectoryPickerFor(index: number): void {
-  pickingFolderIndex.value = index
-  showDirectoryPicker.value = true
-}
-
-function handleDirectorySelected(path: string): void {
-  if (pickingFolderIndex.value !== null && pickingFolderIndex.value < form.watchPaths.length) {
-    form.watchPaths[pickingFolderIndex.value] = path
-  } else {
-    form.watchPaths.push(path)
-  }
-  pickingFolderIndex.value = null
-}
-
-function watchPaths(): string[] {
-  return Array.from(new Set(form.watchPaths.map(p => p.trim()).filter(Boolean)))
-}
-
-async function showCleanupPreview(pendingSave?: LibraryUpsertPayload): Promise<void> {
+async function showCleanupPreview(paths: string[], pendingSave?: LibraryUpsertPayload): Promise<void> {
   if (previewing.value) return
   previewing.value = true
   modalFeedback.value = null
   try {
-    const targets = await previewSourceCleanup(editingId.value, pendingSave?.watchPaths ?? watchPaths())
+    const targets = await previewSourceCleanup(editingLibrary.value?.id ?? null, pendingSave?.watchPaths ?? paths)
     cleanupPreview.value = { targets, pendingSave }
   } catch {
     modalFeedback.value = '정리 대상을 불러오지 못했습니다. 감시 폴더 경로를 확인해 주세요.'
@@ -204,26 +129,14 @@ async function showCleanupPreview(pendingSave?: LibraryUpsertPayload): Promise<v
   }
 }
 
-async function handleSubmit(): Promise<void> {
-  if (!form.name.trim() || submitting.value || previewing.value) return
-  const normalizedPaths = watchPaths()
-  const payload: LibraryUpsertPayload = {
-    name: form.name.trim(),
-    type: form.type,
-    groupingMode: form.groupingMode,
-    defaultStorageType: (form.useCloudStorage ? 'GDRIVE_ENC' : 'LOCAL') as 'GDRIVE_ENC' | 'LOCAL',
-    watchPath: normalizedPaths[0] ?? null,
-    watchPaths: normalizedPaths,
-    deleteSourceAfterIngest: form.deleteSourceAfterIngest,
-    defaultReadDirection: form.defaultReadDirection,
-    defaultPageSize: form.defaultReadDirection === 'TB' ? (1 as PageSize) : form.defaultPageSize,
-    defaultFirstPageSingle: form.defaultFirstPageSingle,
-  }
-  const original = libraryStore.libraries.find(lib => lib.id === editingId.value)
+async function handleSubmit(payload: LibraryUpsertPayload): Promise<void> {
+  if (submitting.value || previewing.value) return
+  const normalizedPaths = payload.watchPaths ?? []
+  const original = editingLibrary.value
   if (payload.deleteSourceAfterIngest && (!original?.deleteSourceAfterIngest ||
       original.defaultStorageType !== payload.defaultStorageType ||
       JSON.stringify(getLibraryFolders(original)) !== JSON.stringify(normalizedPaths))) {
-    await showCleanupPreview(payload)
+    await showCleanupPreview(normalizedPaths, payload)
     return
   }
   await persistLibrary(payload)
@@ -240,8 +153,8 @@ async function persistLibrary(payload: LibraryUpsertPayload): Promise<void> {
   modalFeedback.value = null
   feedback.value = null
   try {
-    if (editingId.value !== null) {
-      await libraryStore.updateLibrary(editingId.value, payload)
+    if (editingLibrary.value !== null) {
+      await libraryStore.updateLibrary(editingLibrary.value.id, payload)
       feedback.value =
         payload.defaultStorageType === 'GDRIVE_ENC'
           ? '라이브러리가 수정되었습니다. 미연동 파일의 Google Drive 암호화 업로드가 백그라운드에서 시작됩니다.'
@@ -332,13 +245,6 @@ async function confirmDeleteLibraries(): Promise<void> {
     deletingLibraries.value = false
   }
 }
-
-useModalFocusTrap({
-  containerRef: libraryModalRef,
-  isOpen: showModal,
-  paused: () => showDirectoryPicker.value || Boolean(cleanupPreview.value),
-  onEscape: closeModal,
-})
 
 useModalFocusTrap({
   containerRef: cleanupModalRef,
@@ -524,22 +430,7 @@ onUnmounted(() => {
                   class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-50"
                   @click="handleScan(lib.id)"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    class="w-3.5 h-3.5"
-                    :class="scanningId === lib.id ? 'animate-spin' : ''"
-                  >
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
+                  <AppIcon name="refresh" :size="14" :class="scanningId === lib.id ? 'animate-spin' : ''" />
                 </button>
                 <button
                   type="button"
@@ -548,20 +439,7 @@ onUnmounted(() => {
                   class="w-7 h-7 rounded-[var(--radius-sm)] bg-[#dc2626] hover:bg-[#b91c1c] text-white inline-flex items-center justify-center"
                   @click="handleDelete(lib)"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                  </svg>
+                  <AppIcon name="trash" :size="14" />
                 </button>
                 <button
                   type="button"
@@ -570,18 +448,7 @@ onUnmounted(() => {
                   class="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center"
                   @click="openEditModal(lib)"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    class="w-3.5 h-3.5"
-                  >
-                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                  </svg>
+                  <AppIcon name="edit" :size="14" />
                 </button>
               </div>
             </td>
@@ -603,212 +470,16 @@ onUnmounted(() => {
       </table>
     </div>
 
-    <!-- Create / Edit Modal -->
-    <div
-      v-if="showModal"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
-      @click.self="closeModal"
-    >
-      <div
-        ref="libraryModalRef"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="editingId !== null ? '라이브러리 편집' : '새 라이브러리 추가'"
-        class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
-      >
-        <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <h3 class="text-[var(--text-sm)] font-semibold">
-            {{ editingId !== null ? '라이브러리 편집' : '새 라이브러리 추가' }}
-          </h3>
-          <button
-            type="button"
-            aria-label="닫기"
-            class="w-7 h-7 rounded-[var(--radius-sm)] hover:bg-[var(--card-hover)] flex items-center justify-center text-[var(--muted-foreground)]"
-            @click="closeModal"
-          >
-            ✕
-          </button>
-        </div>
-
-        <form class="space-y-4" @submit.prevent="handleSubmit">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="space-y-1">
-              <label for="library-modal-name" class="block text-[var(--muted-foreground)]">라이브러리 이름</label>
-              <input
-                id="library-modal-name"
-                v-model="form.name"
-                type="text"
-                required
-                placeholder="일본 만화"
-                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-              />
-            </div>
-
-            <div class="space-y-1">
-              <label for="library-modal-type" class="block text-[var(--muted-foreground)]">유형</label>
-              <select
-                id="library-modal-type"
-                v-model="form.type"
-                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-              >
-                <option value="MANGA">만화 (MANGA)</option>
-                <option value="COMIC">코믹스 (COMIC)</option>
-                <option value="WEBTOON">웹툰 (WEBTOON)</option>
-              </select>
-            </div>
-
-            <div class="space-y-1">
-              <label for="library-modal-grouping" class="block text-[var(--muted-foreground)]">분류 방식</label>
-              <select
-                id="library-modal-grouping"
-                v-model="form.groupingMode"
-                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-              >
-                <option value="AUTO_SERIES">AUTO_SERIES (자동 시리즈)</option>
-                <option value="MANUAL_FLAT">MANUAL_FLAT (낱권 수동 묶기)</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Multi-folder Watch Paths -->
-          <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
-            <div class="flex items-center justify-between">
-              <label for="library-watch-path-0" class="font-medium text-[var(--foreground)]">폴더 (Watch 경로)</label>
-              <button
-                type="button"
-                class="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium"
-                @click="addFolderSlot"
-              >
-                + 폴더 추가
-              </button>
-            </div>
-
-            <div class="space-y-2">
-              <div
-                v-for="(_, index) in form.watchPaths"
-                :key="index"
-                class="flex items-center gap-2"
-              >
-                <input
-                  :id="`library-watch-path-${index}`"
-                  v-model="form.watchPaths[index]"
-                  type="text"
-                  :aria-label="`Watch 경로 ${index + 1}`"
-                  placeholder="/data/test"
-                  class="flex-1 min-w-0 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] font-mono-code"
-                />
-                <button
-                  type="button"
-                  class="h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium shrink-0"
-                  @click="openDirectoryPickerFor(index)"
-                >
-                  폴더 선택
-                </button>
-                <button
-                  type="button"
-                  title="폴더 제거"
-                  aria-label="폴더 제거"
-                  class="h-8 w-8 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] shrink-0"
-                  @click="removeFolderSlot(index)"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-
-            <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-              하나의 라이브러리에 여러 폴더를 연결할 수 있습니다. (비워두면 자동 감시 안 함)
-            </p>
-          </div>
-
-          <!-- Storage & Reader Settings -->
-          <div class="space-y-3 pt-2 border-t border-[var(--card-border)]">
-            <label class="inline-flex items-start gap-2 cursor-pointer">
-              <input
-                v-model="form.useCloudStorage"
-                type="checkbox"
-                class="mt-0.5 accent-[var(--primary)]"
-              />
-              <span>
-                <span class="block font-medium">클라우드(Google Drive) 암호화 연동</span>
-                <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-                  해제 시 기본 로컬 스토리지(LOCAL)에 저장됩니다.
-                </span>
-              </span>
-            </label>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div class="space-y-1">
-                <label for="library-modal-direction" class="block text-[var(--muted-foreground)]">1차 기본 읽기 방향</label>
-                <select
-                  id="library-modal-direction"
-                  v-model="form.defaultReadDirection"
-                  class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
-                >
-                  <option value="RTL">우→좌 (RTL)</option>
-                  <option value="LTR">좌→우 (LTR)</option>
-                  <option value="TB">웹툰 세로 스크롤 (TB)</option>
-                </select>
-              </div>
-              <div class="space-y-1">
-                <label for="library-modal-pagesize" class="block text-[var(--muted-foreground)]">1차 기본 페이지 분할</label>
-                <select
-                  id="library-modal-pagesize"
-                  v-model.number="form.defaultPageSize"
-                  :disabled="form.defaultReadDirection === 'TB'"
-                  class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] disabled:opacity-50"
-                >
-                  <option :value="1">1P (단면)</option>
-                  <option :value="2">2P (양면)</option>
-                </select>
-              </div>
-              <div class="flex items-end pb-1">
-                <label class="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    v-model="form.deleteSourceAfterIngest"
-                    type="checkbox"
-                    class="accent-[var(--primary)]"
-                  />
-                  <span>인제스트 완료 후 원본 삭제</span>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <p v-if="modalFeedback" role="alert" class="text-[var(--danger)]">{{ modalFeedback }}</p>
-          <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
-            <button
-              type="button"
-              :disabled="previewing || submitting"
-              class="mr-auto rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5 disabled:opacity-50"
-              @click="showCleanupPreview()"
-            >
-              {{ previewing ? '대상 확인 중…' : '정리 대상 미리보기' }}
-            </button>
-            <button
-              type="button"
-              class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)]"
-              @click="closeModal"
-            >
-              취소
-            </button>
-            <button
-              type="submit"
-              :disabled="submitting || previewing"
-              class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
-            >
-              {{ submitting ? '저장 중...' : '저장' }}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <DirectoryPickerModal
-      :open="showDirectoryPicker"
-      :initial-path="pickingFolderIndex !== null ? form.watchPaths[pickingFolderIndex] : ''"
-      @close="showDirectoryPicker = false"
-      @select="handleDirectorySelected"
+    <LibraryFormModal
+      :open="showModal"
+      :editing-library="editingLibrary"
+      :submitting="submitting"
+      :previewing="previewing"
+      :feedback="modalFeedback"
+      :paused="Boolean(cleanupPreview)"
+      @close="closeModal"
+      @submit="handleSubmit"
+      @preview-cleanup="(paths) => showCleanupPreview(paths)"
     />
 
     <div

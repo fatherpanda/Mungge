@@ -72,8 +72,20 @@ export async function evictCache(mode: 'normal' | 'all' = 'normal'): Promise<voi
   await apiClient.post('/admin/cache/evict', { mode })
 }
 
-export async function getIngestJobs(): Promise<IngestJob[]> {
-  const { data } = await apiClient.get<IngestJob[]>('/admin/ingest/jobs')
+export interface IngestJobsQueryParams {
+  limit?: number
+  offset?: number
+}
+
+export async function getIngestJobs(params?: IngestJobsQueryParams): Promise<IngestJob[]> {
+  const { data } = await apiClient.get<IngestJob[]>('/admin/ingest/jobs', {
+    params: params
+      ? {
+          limit: params.limit,
+          offset: params.offset,
+        }
+      : undefined,
+  })
   return data
 }
 

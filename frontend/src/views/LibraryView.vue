@@ -4,15 +4,14 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SeriesCard from '@/components/SeriesCard.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import LibraryBulkEditModal, {
+  type LibraryBulkEditSubmitPayload,
+} from '@/components/library/LibraryBulkEditModal.vue'
+import LibraryFilterBar from '@/components/library/LibraryFilterBar.vue'
 import { createSmartFilter, getCoverImageUrl, updateSeriesInBulk } from '@/api/library'
 import { useAuthStore } from '@/stores/auth'
 import { getTitleIndexLabel, useLibraryStore, type LibrarySortKey } from '@/stores/library'
-import {
-  AGE_RATING_OPTIONS,
-  PUBLICATION_STATUS_OPTIONS,
-  formatAgeRating,
-  formatPublicationStatus,
-} from '@/utils/formatters'
+import { formatAgeRating, formatPublicationStatus } from '@/utils/formatters'
 import type {
   AgeRating,
   LibraryViewMode,
@@ -26,13 +25,6 @@ import type {
 const VIEW_MODE_KEY = 'manhwa-cloud-library-view'
 const DENSITY_KEY = 'manhwa-cloud-library-density'
 
-const READ_STATUS_OPTIONS: Array<{ value: ReadStatusFilter; label: string }> = [
-  { value: 'ALL', label: '전체' },
-  { value: 'UNREAD', label: '안 읽음' },
-  { value: 'READING', label: '읽는 중' },
-  { value: 'COMPLETED', label: '완독' },
-]
-
 const route = useRoute()
 const router = useRouter()
 const libraryStore = useLibraryStore()
@@ -43,15 +35,8 @@ const selectedIds = ref<number[]>([])
 const actionNotice = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
 const bulkEditTargets = ref<number[]>([])
-const bulkAuthorEnabled = ref(false)
-const bulkAuthor = ref('')
-const bulkPublicationStatus = ref<PublicationStatus | ''>('')
-const bulkAddTags = ref('')
-const bulkRemoveTags = ref('')
 const bulkEditError = ref<string | null>(null)
 const savingBulkEdit = ref(false)
-const canSaveBulkEdit = computed(() => bulkAuthorEnabled.value || bulkPublicationStatus.value !== '' ||
-  splitTags(bulkAddTags.value).length > 0 || splitTags(bulkRemoveTags.value).length > 0)
 
 const savedViewMode = ref<LibraryViewMode | null>(null)
 const viewMode = computed(() => savedViewMode.value ?? authStore.defaultLibraryView)
@@ -273,16 +258,14 @@ async function applySmartFilter(sf: SmartFilterItem, syncQuery = false): Promise
   await loadSeries()
 }
 
-function onSmartFilterSelect(event: Event): void {
-  const val = (event.target as HTMLSelectElement).value
-  if (!val) {
+function onSmartFilterSelect(id: number | null): void {
+  if (id === null) {
     selectedSmartFilterId.value = null
     if (route.query.smartFilterId) {
       void router.replace({ query: { ...route.query, smartFilterId: undefined } })
     }
     return
   }
-  const id = Number(val)
   const sf = libraryStore.smartFilters.find((f) => f.id === id)
   if (sf) {
     void applySmartFilter(sf, true)
@@ -352,36 +335,26 @@ function getCloudSyncBadge(series: Series): { label: string; color: string } {
   return { label: '로컬 전용', color: '#ef4444' }
 }
 
-function splitTags(value: string): string[] {
-  return value.split(',').map(tag => tag.trim()).filter(Boolean)
-}
-
 function openBulkEdit(): void {
   bulkEditTargets.value = [...selectedIds.value]
-  bulkAuthorEnabled.value = false
-  bulkAuthor.value = ''
-  bulkPublicationStatus.value = ''
-  bulkAddTags.value = ''
-  bulkRemoveTags.value = ''
   bulkEditError.value = null
-  void nextTick(() => document.getElementById('bulk-series-author-toggle')?.focus())
 }
 
 function closeBulkEdit(): void {
   if (!savingBulkEdit.value) bulkEditTargets.value = []
 }
 
-async function saveBulkEdit(): Promise<void> {
-  if (!canSaveBulkEdit.value || savingBulkEdit.value || bulkEditTargets.value.length === 0) return
+async function saveBulkEdit(payload: LibraryBulkEditSubmitPayload): Promise<void> {
+  if (savingBulkEdit.value || bulkEditTargets.value.length === 0) return
   savingBulkEdit.value = true
   bulkEditError.value = null
   try {
     const updatedCount = await updateSeriesInBulk({
       seriesIds: bulkEditTargets.value,
-      author: bulkAuthorEnabled.value ? bulkAuthor.value.trim() : undefined,
-      publicationStatus: bulkPublicationStatus.value || undefined,
-      addTags: splitTags(bulkAddTags.value),
-      removeTags: splitTags(bulkRemoveTags.value),
+      author: payload.author,
+      publicationStatus: payload.publicationStatus,
+      addTags: payload.addTags,
+      removeTags: payload.removeTags,
     })
     bulkEditTargets.value = []
     clearSelection()
@@ -400,13 +373,13 @@ function openSeries(series: Series): void {
   void router.push(`/series/${series.id}`)
 }
 
-function onLibrarySelect(event: Event): void {
-  const val = (event.target as HTMLSelectElement).value
-  libraryStore.setActiveLibrary(val === 'all' ? null : Number(val))
+function toggleSelectMode(): void {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) selectedIds.value = []
 }
 
-function onSortSelect(event: Event): void {
-  libraryStore.sortBy = (event.target as HTMLSelectElement).value as LibrarySortKey
+function onSortSelect(sort: LibrarySortKey): void {
+  libraryStore.sortBy = sort
 }
 
 async function loadSeries(): Promise<void> {
@@ -507,388 +480,87 @@ onUnmounted(() => {
 
 <template>
   <section class="space-y-5 pb-28 sm:pb-20">
-    <!-- Top Toolbar & Filters -->
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="flex items-center gap-2">
-        <h1 class="text-[var(--text-base)] font-semibold">{{ pageTitle }}</h1>
-        <span
-          v-if="libraryStore.activeLibrary"
-          class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-2xs)] text-[var(--muted-foreground)]"
-        >
-          {{ libraryStore.activeLibrary.groupingMode === 'MANUAL_FLAT' ? '수동 묶기' : '자동 시리즈' }}
-        </span>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2 text-[var(--text-xs)]">
-        <select
-          :value="selectedSmartFilterId ?? ''"
-          aria-label="스마트 필터 선택"
-          class="h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]"
-          @change="onSmartFilterSelect"
-        >
-          <option value="">스마트 필터 선택...</option>
-          <option v-for="sf in libraryStore.smartFilters" :key="sf.id" :value="sf.id">
-            {{ sf.name }}
-          </option>
-        </select>
-
-        <select
-          :value="libraryStore.activeLibraryId ?? 'all'"
-          aria-label="라이브러리 필터"
-          class="h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]"
-          @change="onLibrarySelect"
-        >
-          <option value="all">전체 라이브러리</option>
-          <option v-for="lib in libraryStore.libraries" :key="lib.id" :value="lib.id">
-            {{ lib.name }}
-          </option>
-        </select>
-
-        <select
-          :value="libraryStore.sortBy"
-          aria-label="정렬 기준"
-          class="h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]"
-          @change="onSortSelect"
-        >
-          <option value="recent">최근 업데이트순</option>
-          <option value="title">제목순</option>
-          <option value="progress">진행률순</option>
-        </select>
-
-        <label
-          class="h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] inline-flex items-center gap-1.5 cursor-pointer select-none"
-        >
-          <input
-            v-model="libraryStore.cacheOnly"
-            type="checkbox"
-            class="accent-[var(--primary)]"
-          />
-          <span>로컬 캐시됨만</span>
-        </label>
-
-        <button
-          v-if="authStore.isAdmin"
-          type="button"
-          class="w-8 h-8 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors"
-          :class="
-            selectMode
-              ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)]'
-              : 'bg-[var(--card)] border-[var(--border)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-          "
-          :title="selectMode ? '선택 모드 종료' : '선택 모드'"
-          :aria-label="selectMode ? '선택 모드 종료' : '선택 모드'"
-          @click="
-            () => {
-              selectMode = !selectMode
-              if (!selectMode) selectedIds = []
-            }
-          "
-        >
-          <AppIcon name="select" :size="15" />
-        </button>
-
-        <button
-          type="button"
-          class="h-8 px-2.5 rounded-[var(--radius-sm)] border inline-flex items-center gap-1.5 transition-colors"
-          :class="
-            filterPanelOpen || activeFilterCount > 0
-              ? 'bg-[var(--primary-subtle)] border-[var(--primary-border)] text-[var(--link)] font-medium'
-              : 'bg-[var(--card)] border-[var(--border)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-          "
-          title="필터"
-          aria-label="필터"
-          :aria-expanded="filterPanelOpen"
-          @click="filterPanelOpen = !filterPanelOpen"
-        >
-          <AppIcon name="filter" :size="14" />
-          <span
-            v-if="activeFilterCount > 0"
-            class="px-1.5 py-0.2 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-[var(--text-2xs)] tabular-nums leading-tight"
-          >
-            {{ activeFilterCount }}
-          </span>
-        </button>
-
-        <!-- View Mode Toggle -->
-        <div class="inline-flex h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] overflow-hidden" role="group" aria-label="보기 방식">
-          <button
-            type="button"
-            class="w-8 inline-flex items-center justify-center transition-colors"
-            :class="viewMode === 'grid' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="그리드 보기"
-            aria-label="그리드 보기"
-            @click="setViewMode('grid')"
-          >
-            <AppIcon name="grid" :size="15" />
-          </button>
-          <button
-            type="button"
-            class="w-8 inline-flex items-center justify-center border-l border-[var(--border)] transition-colors"
-            :class="viewMode === 'list' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="리스트 보기"
-            aria-label="리스트 보기"
-            @click="setViewMode('list')"
-          >
-            <AppIcon name="list" :size="15" />
-          </button>
-        </div>
-
-        <!-- Density Toggle (Grid Only) -->
+    <LibraryFilterBar
+      :page-title="pageTitle"
+      :active-library="libraryStore.activeLibrary"
+      :active-library-id="libraryStore.activeLibraryId"
+      :libraries="libraryStore.libraries"
+      :smart-filters="libraryStore.smartFilters"
+      :selected-smart-filter-id="selectedSmartFilterId"
+      :sort-by="libraryStore.sortBy"
+      :cache-only="libraryStore.cacheOnly"
+      :search-query="libraryStore.searchQuery"
+      :is-admin="authStore.isAdmin"
+      :select-mode="selectMode"
+      :filter-panel-open="filterPanelOpen"
+      :active-filter-count="activeFilterCount"
+      :view-mode="viewMode"
+      :grid-density="gridDensity"
+      :read-status="libraryStore.readStatus"
+      :selected-statuses="selectedStatuses"
+      :selected-age-ratings="selectedAgeRatings"
+      :selected-tags="selectedTags"
+      :available-tags="availableTags"
+      :displayed-count="displayedSeries.length"
+      :filtered-count="libraryStore.filteredSeries.length"
+      :new-smart-filter-name="newSmartFilterName"
+      :new-smart-filter-pinned="newSmartFilterPinned"
+      :saving-smart-filter="savingSmartFilter"
+      @select-smart-filter="onSmartFilterSelect"
+      @select-library="libraryStore.setActiveLibrary"
+      @update-sort="onSortSelect"
+      @update-cache-only="(val) => (libraryStore.cacheOnly = val)"
+      @update-search-query="libraryStore.setSearchQuery"
+      @toggle-select-mode="toggleSelectMode"
+      @toggle-filter-panel="filterPanelOpen = !filterPanelOpen"
+      @set-view-mode="setViewMode"
+      @set-grid-density="setGridDensity"
+      @reset-all-filters="resetAllFilters"
+      @set-read-status="setReadStatus"
+      @clear-statuses="clearStatuses"
+      @toggle-status="toggleStatus"
+      @clear-age-ratings="clearAgeRatings"
+      @toggle-age-rating="toggleAgeRating"
+      @toggle-tag="toggleTag"
+      @update:new-smart-filter-name="(val) => (newSmartFilterName = val)"
+      @update:new-smart-filter-pinned="(val) => (newSmartFilterPinned = val)"
+      @save-smart-filter="handleSaveSmartFilter"
+    >
+      <template #notices>
         <div
-          v-if="viewMode === 'grid'"
-          class="hidden sm:inline-flex h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] overflow-hidden"
-          role="group"
-          aria-label="그리드 밀도"
-        >
-          <button
-            type="button"
-            class="w-8 inline-flex items-center justify-center transition-colors"
-            :class="gridDensity === 'normal' ? 'bg-[var(--elevated)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="보통 밀도"
-            aria-label="보통 밀도"
-            @click="setGridDensity('normal')"
-          >
-            <AppIcon name="density-normal" :size="14" />
-          </button>
-          <button
-            type="button"
-            class="w-8 inline-flex items-center justify-center border-l border-[var(--border)] transition-colors"
-            :class="gridDensity === 'compact' ? 'bg-[var(--elevated)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="조밀한 밀도"
-            aria-label="조밀한 밀도"
-            @click="setGridDensity('compact')"
-          >
-            <AppIcon name="density-compact" :size="14" />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
-          title="필터 초기화"
-          aria-label="필터 초기화"
-          @click="resetAllFilters"
-        >
-          <AppIcon name="reset" :size="14" />
-        </button>
-      </div>
-    </div>
-
-    <!-- Mobile Search Input -->
-    <div class="sm:hidden">
-      <input
-        type="search"
-        :value="libraryStore.searchQuery"
-        aria-label="작품명, 작가, 태그 검색"
-        placeholder="작품명, 작가, 태그 검색..."
-        class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--text-xs)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
-        @input="(e) => libraryStore.setSearchQuery((e.target as HTMLInputElement).value)"
-      />
-    </div>
-
-    <!-- Library Quick Tabs -->
-    <div v-if="libraryStore.libraries.length > 0" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-      <button
-        type="button"
-        class="px-3 py-1.5 rounded-[var(--radius-sm)] text-[var(--text-xs)] font-medium shrink-0 transition-colors"
-        :class="
-          libraryStore.activeLibraryId === null
-            ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-            : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-        "
-        @click="libraryStore.setActiveLibrary(null)"
-      >
-        전체
-      </button>
-      <button
-        v-for="lib in libraryStore.libraries"
-        :key="lib.id"
-        type="button"
-        class="px-3 py-1.5 rounded-[var(--radius-sm)] text-[var(--text-xs)] font-medium shrink-0 transition-colors"
-        :class="
-          libraryStore.activeLibraryId === lib.id
-            ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-            : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-        "
-        @click="libraryStore.setActiveLibrary(lib.id)"
-      >
-        {{ lib.name }}
-      </button>
-    </div>
-
-    <div
-      v-if="actionNotice"
-      class="p-3 rounded-[var(--radius-md)] border text-[var(--text-xs)] flex items-center justify-between gap-2"
-      style="
-        background-color: var(--info-subtle);
-        border-color: var(--info-border);
-        color: var(--info-foreground);
-      "
-    >
-      <span>{{ actionNotice }}</span>
-      <button
-        type="button"
-        class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
-        title="닫기"
-        aria-label="닫기"
-        @click="actionNotice = null"
-      >
-        <AppIcon name="close" :size="14" />
-      </button>
-    </div>
-
-    <div
-      v-if="errorMessage"
-      class="p-3 rounded-[var(--radius-md)] border text-[var(--text-xs)]"
-      style="
-        background-color: var(--danger-subtle);
-        border-color: var(--danger-border);
-        color: var(--danger-foreground);
-      "
-    >
-      {{ errorMessage }}
-    </div>
-
-    <!-- Collapsible Multi-Filter Panel (Kavita Style) -->
-    <div
-      v-if="filterPanelOpen"
-      class="p-3.5 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3 text-[var(--text-xs)]"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[var(--muted-foreground)] font-medium mr-1">독서 상태</span>
-          <button
-            v-for="opt in READ_STATUS_OPTIONS"
-            :key="opt.value"
-            type="button"
-            class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-            :class="
-              libraryStore.readStatus === opt.value
-                ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            "
-            @click="setReadStatus(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-
-        <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
-          표시: {{ displayedSeries.length }} / {{ libraryStore.filteredSeries.length }}작품
-        </span>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-4 pt-2 border-t border-[var(--card-border)]">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[var(--muted-foreground)] font-medium mr-1">연재 상태</span>
-          <button
-            type="button"
-            class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-            :class="
-              selectedStatuses.length === 0
-                ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            "
-            @click="clearStatuses"
-          >
-            전체
-          </button>
-          <button
-            v-for="opt in PUBLICATION_STATUS_OPTIONS"
-            :key="opt.value"
-            type="button"
-            class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-            :class="
-              selectedStatuses.includes(opt.value)
-                ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            "
-            @click="toggleStatus(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[var(--muted-foreground)] font-medium mr-1">연령 등급</span>
-          <button
-            type="button"
-            class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-            :class="
-              selectedAgeRatings.length === 0
-                ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            "
-            @click="clearAgeRatings"
-          >
-            전체
-          </button>
-          <button
-            v-for="opt in AGE_RATING_OPTIONS"
-            :key="opt.value"
-            type="button"
-            class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-            :class="
-              selectedAgeRatings.includes(opt.value)
-                ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-                : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            "
-            @click="toggleAgeRating(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="availableTags.length > 0"
-        class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--card-border)]"
-      >
-        <span class="text-[var(--muted-foreground)] font-medium mr-1">태그</span>
-        <button
-          v-for="tag in availableTags"
-          :key="tag"
-          type="button"
-          class="px-2 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] transition-colors"
-          :class="
-            selectedTags.includes(tag)
-              ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-medium'
-              : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+          v-if="actionNotice"
+          class="p-3 rounded-[var(--radius-md)] border text-[var(--text-xs)] flex items-center justify-between gap-2"
+          style="
+            background-color: var(--info-subtle);
+            border-color: var(--info-border);
+            color: var(--info-foreground);
           "
-          @click="toggleTag(tag)"
         >
-          #{{ tag }}
-        </button>
-      </div>
+          <span>{{ actionNotice }}</span>
+          <button
+            type="button"
+            class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
+            title="닫기"
+            aria-label="닫기"
+            @click="actionNotice = null"
+          >
+            <AppIcon name="close" :size="14" />
+          </button>
+        </div>
 
-      <!-- Save as Smart Filter Inline Form -->
-      <form
-        class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[var(--card-border)]"
-        @submit.prevent="handleSaveSmartFilter"
-      >
-        <input
-          v-model="newSmartFilterName"
-          type="text"
-          placeholder="새 스마트 필터 이름..."
-          class="flex-1 min-w-[180px] max-w-xs h-7 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
-        />
-        <label class="inline-flex items-center gap-1.5 text-[var(--muted-foreground)] cursor-pointer select-none">
-          <input
-            v-model="newSmartFilterPinned"
-            type="checkbox"
-            class="accent-[var(--primary)]"
-          />
-          <span>대시보드 선반에 고정</span>
-        </label>
-        <button
-          type="submit"
-          :disabled="savingSmartFilter || !newSmartFilterName.trim()"
-          class="h-7 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+        <div
+          v-if="errorMessage"
+          class="p-3 rounded-[var(--radius-md)] border text-[var(--text-xs)]"
+          style="
+            background-color: var(--danger-subtle);
+            border-color: var(--danger-border);
+            color: var(--danger-foreground);
+          "
         >
-          {{ savingSmartFilter ? '저장 중...' : '필터 저장' }}
-        </button>
-      </form>
-    </div>
+          {{ errorMessage }}
+        </div>
+      </template>
+    </LibraryFilterBar>
 
     <!-- Series Grid View -->
     <div v-if="displayedSeries.length > 0" class="flex items-start gap-2 sm:gap-3">
@@ -1059,56 +731,13 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div
-      v-if="bulkEditTargets.length > 0"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
-      @click.self="closeBulkEdit"
-      @keydown.esc.stop="closeBulkEdit"
-    >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="bulk-series-title"
-        class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-5 text-[var(--text-xs)] shadow-[var(--shadow-modal)] space-y-4"
-        @submit.prevent="saveBulkEdit"
-      >
-        <h2 id="bulk-series-title" class="text-[var(--text-sm)] font-semibold">{{ bulkEditTargets.length }}개 작품 정보 편집</h2>
-        <div class="space-y-1.5">
-          <label class="flex items-center gap-2">
-            <input id="bulk-series-author-toggle" v-model="bulkAuthorEnabled" type="checkbox" />
-            작가 변경
-          </label>
-          <input
-            v-model="bulkAuthor"
-            aria-label="작가 이름"
-            :disabled="!bulkAuthorEnabled"
-            placeholder="비워 두면 기존 작가를 지웁니다"
-            class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5 disabled:opacity-50"
-          />
-        </div>
-        <label class="block space-y-1.5">
-          <span>연재 상태</span>
-          <select v-model="bulkPublicationStatus" class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5">
-            <option value="">변경 안 함</option>
-            <option v-for="option in PUBLICATION_STATUS_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <label class="block space-y-1.5">
-          <span>추가할 태그</span>
-          <input v-model="bulkAddTags" placeholder="쉼표로 구분" class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5" />
-        </label>
-        <label class="block space-y-1.5">
-          <span>제거할 태그</span>
-          <input v-model="bulkRemoveTags" placeholder="쉼표로 구분" class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5" />
-        </label>
-        <p v-if="bulkEditError" role="alert" class="text-[var(--danger)]">{{ bulkEditError }}</p>
-        <div class="flex justify-end gap-2 border-t border-[var(--border)] pt-3">
-          <button type="button" :disabled="savingBulkEdit" class="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5" @click="closeBulkEdit">취소</button>
-          <button type="submit" :disabled="!canSaveBulkEdit || savingBulkEdit" class="rounded-[var(--radius-sm)] bg-[var(--primary)] px-3 py-1.5 font-semibold text-[var(--primary-foreground)] disabled:opacity-50">
-            {{ savingBulkEdit ? '저장 중…' : '저장' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <LibraryBulkEditModal
+      :open="bulkEditTargets.length > 0"
+      :target-count="bulkEditTargets.length"
+      :saving="savingBulkEdit"
+      :error="bulkEditError"
+      @close="closeBulkEdit"
+      @submit="saveBulkEdit"
+    />
   </section>
 </template>

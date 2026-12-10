@@ -434,8 +434,10 @@ export async function removeReadingListItem(
   return data
 }
 
-export async function getSmartFilters(): Promise<SmartFilterItem[]> {
-  const { data } = await apiClient.get<SmartFilterItem[]>('/smart-filters')
+export async function getSmartFilters(options?: RequestOptions): Promise<SmartFilterItem[]> {
+  const { data } = await apiClient.get<SmartFilterItem[]>('/smart-filters', {
+    signal: options?.signal,
+  })
   return data
 }
 

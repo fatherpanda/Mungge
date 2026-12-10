@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, reactive, 
 import { useRoute, useRouter } from 'vue-router'
 import ReaderSettingsPopup from '@/components/ReaderSettingsPopup.vue'
 import ReaderThumbnailStrip from '@/components/ReaderThumbnailStrip.vue'
+import ReaderDownloadOverlay from '@/components/reader/ReaderDownloadOverlay.vue'
 import ChapterDrawer from '@/components/ChapterDrawer.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useReaderSettings } from '@/composables/useReaderSettings'
@@ -471,53 +472,6 @@ function hidePrefetchLineAfterDelay(): void {
     prefetchPolling.reset()
   }, 800)
 }
-
-const downloadStatus = computed(() => chapterDownloadPolling.status.value)
-
-const isDownloadProgressActive = computed(() => {
-  const s = downloadStatus.value?.status
-  return s === 'DOWNLOADING' || s === 'DECRYPTING' || s === 'READY' || s === 'FAILED'
-})
-
-const downloadStageLabel = computed(() => {
-  switch (downloadStatus.value?.status) {
-    case 'DOWNLOADING':
-      return 'Google Drive에서 다운로드 중...'
-    case 'DECRYPTING':
-      return '암호화 해제 중...'
-    case 'READY':
-      return '페이지 준비 중...'
-    case 'FAILED':
-      return downloadStatus.value?.message || '다운로드에 실패했습니다.'
-    default:
-      return '페이지를 불러오는 중...'
-  }
-})
-
-const downloadPercent = computed(() => {
-  const s = downloadStatus.value
-  if (!s) return 0
-  if (s.status === 'READY') return 100
-  if (s.status === 'DECRYPTING') return Math.max(95, Math.min(99, Math.round(s.percent)))
-  return Math.min(100, Math.max(0, Math.round(s.percent)))
-})
-
-const downloadSizeText = computed(() => {
-  const s = downloadStatus.value
-  if (!s || s.totalBytes <= 0) return null
-  const downloadedMb = (s.downloadedBytes / (1024 * 1024)).toFixed(1)
-  const totalMb = (s.totalBytes / (1024 * 1024)).toFixed(1)
-  return `${downloadedMb} / ${totalMb} MB`
-})
-
-const downloadSpeedText = computed(() => {
-  const bps = downloadStatus.value?.bytesPerSecond ?? 0
-  if (bps <= 0 || downloadStatus.value?.status !== 'DOWNLOADING') return null
-  if (bps >= 1024 * 1024) {
-    return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`
-  }
-  return `${Math.round(bps / 1024)} KB/s`
-})
 
 const prefetchPercent = computed(() => {
   const s = prefetchPolling.status.value
@@ -1393,42 +1347,11 @@ onUnmounted(() => {
 
     <!-- Reader Stage -->
     <div class="flex-1 relative overflow-hidden flex items-center justify-center">
-      <div
+      <ReaderDownloadOverlay
         v-if="isStageLoading"
-        class="w-full max-w-xs px-4"
-      >
-        <div
-          v-if="isDownloadProgressActive"
-          class="p-4 rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-md)] space-y-2.5 text-[var(--text-xs)]"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-medium truncate">{{ downloadStageLabel }}</span>
-            <span class="font-mono-code tabular-nums text-[var(--reader-text-muted)] shrink-0">
-              {{ downloadPercent }}%
-            </span>
-          </div>
-          <div class="w-full h-2 rounded-full bg-[var(--reader-control-bg)] overflow-hidden">
-            <div
-              class="h-full bg-sky-400 rounded-full transition-all duration-300 ease-out"
-              :class="{ 'animate-pulse': downloadStatus?.status === 'DECRYPTING' }"
-              :style="{ width: `${downloadPercent}%` }"
-            />
-          </div>
-          <div
-            v-if="downloadSpeedText || downloadSizeText"
-            class="flex items-center justify-between gap-2 font-mono-code tabular-nums text-[var(--text-2xs)] text-[var(--reader-text-muted)]"
-          >
-            <span>{{ downloadSpeedText ?? '' }}</span>
-            <span>{{ downloadSizeText ?? '' }}</span>
-          </div>
-        </div>
-        <div
-          v-else
-          class="text-center text-[var(--text-xs)] text-[var(--reader-text-muted)]"
-        >
-          페이지를 불러오는 중...
-        </div>
-      </div>
+        :status="chapterDownloadPolling.status.value"
+        mode="inline"
+      />
 
       <div
         v-else-if="readerStore.errorMessage"
@@ -1628,35 +1551,11 @@ onUnmounted(() => {
       </div>
 
       <!-- Webtoon Uncached Chapter Download Overlay (keeps scroll viewport mounted) -->
-      <div
-        v-if="!isStageLoading && webtoonDownloadOverlayVisible && isDownloadProgressActive"
-        class="fixed inset-0 z-20 flex items-center justify-center pointer-events-none px-4"
-      >
-        <div
-          class="w-full max-w-xs p-4 rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-md)] space-y-2.5 text-[var(--text-xs)]"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-medium truncate">{{ downloadStageLabel }}</span>
-            <span class="font-mono-code tabular-nums text-[var(--reader-text-muted)] shrink-0">
-              {{ downloadPercent }}%
-            </span>
-          </div>
-          <div class="w-full h-2 rounded-full bg-[var(--reader-control-bg)] overflow-hidden">
-            <div
-              class="h-full bg-sky-400 rounded-full transition-all duration-300 ease-out"
-              :class="{ 'animate-pulse': downloadStatus?.status === 'DECRYPTING' }"
-              :style="{ width: `${downloadPercent}%` }"
-            />
-          </div>
-          <div
-            v-if="downloadSpeedText || downloadSizeText"
-            class="flex items-center justify-between gap-2 font-mono-code tabular-nums text-[var(--text-2xs)] text-[var(--reader-text-muted)]"
-          >
-            <span>{{ downloadSpeedText ?? '' }}</span>
-            <span>{{ downloadSizeText ?? '' }}</span>
-          </div>
-        </div>
-      </div>
+      <ReaderDownloadOverlay
+        v-if="!isStageLoading && webtoonDownloadOverlayVisible"
+        :status="chapterDownloadPolling.status.value"
+        mode="floating"
+      />
 
       <!-- Chapter Drawer -->
       <ChapterDrawer
