@@ -100,21 +100,21 @@ class AuthAndApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.highWatermarkPercent").value(90));
 
-        // 5b. Admin creates a standard user with a 4-char password & 1-char username -> login succeeds
+        // 5b. Admin creates a standard user with a 6-char password & 1-char username -> login succeeds
         Cookie xsrfBeforeCreate = extractCookieByName(meResult, "XSRF-TOKEN");
         assertThat(xsrfBeforeCreate).isNotNull();
         mockMvc.perform(post("/api/admin/users")
                         .cookie(authCookie, xsrfBeforeCreate)
                         .header("X-XSRF-TOKEN", xsrfBeforeCreate.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"u\",\"password\":\"1234\",\"role\":\"USER\",\"maxAgeRating\":\"ADULT\"}"))
+                        .content("{\"username\":\"u\",\"password\":\"123456\",\"role\":\"USER\",\"maxAgeRating\":\"ADULT\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value("u"))
                 .andExpect(jsonPath("$.role").value("USER"));
 
         MvcResult createdUserLogin = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"u\",\"password\":\"1234\"}"))
+                        .content("{\"username\":\"u\",\"password\":\"123456\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("u"))
                 .andExpect(jsonPath("$.role").value("USER"))

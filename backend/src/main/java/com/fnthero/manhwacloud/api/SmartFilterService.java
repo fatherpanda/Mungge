@@ -11,6 +11,7 @@ import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.SmartFilterEntity;
 import com.fnthero.manhwacloud.domain.SmartFilterRepository;
 import com.fnthero.manhwacloud.metadata.SeriesTagService;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -55,6 +56,7 @@ public class SmartFilterService {
     private final ReadingProgressRepository progressRepository;
     private final SeriesTagService seriesTagService;
     private final ObjectMapper objectMapper;
+    private final ContentAccessService contentAccessService;
 
     public SmartFilterService(
             SmartFilterRepository smartFilterRepository,
@@ -62,7 +64,8 @@ public class SmartFilterService {
             ChapterRepository chapterRepository,
             ReadingProgressRepository progressRepository,
             SeriesTagService seriesTagService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ContentAccessService contentAccessService
     ) {
         this.smartFilterRepository = smartFilterRepository;
         this.seriesRepository = seriesRepository;
@@ -70,6 +73,7 @@ public class SmartFilterService {
         this.progressRepository = progressRepository;
         this.seriesTagService = seriesTagService;
         this.objectMapper = objectMapper;
+        this.contentAccessService = contentAccessService;
     }
 
     @Transactional(readOnly = true)
@@ -108,7 +112,11 @@ public class SmartFilterService {
         if (pinnedFilters.isEmpty()) {
             return List.of();
         }
-        EvaluationContext context = buildEvaluationContext(allSeries, allChapters, userProgress);
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
+        List<SeriesEntity> accessibleSeries = allSeries == null
+                ? List.of()
+                : allSeries.stream().filter(access::canAccessSeries).toList();
+        EvaluationContext context = buildEvaluationContext(accessibleSeries, allChapters, userProgress);
         return evaluatePinnedFilters(pinnedFilters, limitPerShelf, context);
     }
 
@@ -260,7 +268,10 @@ public class SmartFilterService {
     }
 
     private EvaluationContext buildEvaluationContext(long userId) {
-        List<SeriesEntity> allSeries = seriesRepository.findAll();
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
+        List<SeriesEntity> allSeries = seriesRepository.findAll().stream()
+                .filter(access::canAccessSeries)
+                .toList();
         if (allSeries.isEmpty()) {
             return EvaluationContext.empty();
         }

@@ -12,6 +12,7 @@ import com.fnthero.manhwacloud.metadata.ComicInfoMetadata;
 import com.fnthero.manhwacloud.metadata.ComicInfoXmlParser;
 import com.fnthero.manhwacloud.metadata.FilenameSeriesParser;
 import com.fnthero.manhwacloud.metadata.ParsedFilename;
+import com.fnthero.manhwacloud.storage.StorageLocation;
 import com.fnthero.manhwacloud.storage.StorageProvider;
 import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
 import com.fnthero.manhwacloud.storage.StorageType;
@@ -48,6 +49,8 @@ import java.util.stream.Collectors;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -405,6 +408,10 @@ public class IngestWorkerService {
                 plannedEncryptedName
         );
 
+        StorageProvider storageProvider = null;
+        UploadResult uploadResult = null;
+        boolean dbCommitted = false;
+
         try {
             // Phase 2b: External I/O outside any DB transaction
             ArchiveReader reader = archiveReaderFactory.getReader(normalizedSource);
@@ -426,7 +433,7 @@ public class IngestWorkerService {
             long fileSize = Files.size(normalizedSource);
             String fileFormat = detectFileFormat(originalFilename);
 
-            StorageProvider storageProvider = storageProviderRegistry.getProvider(library.getDefaultStorageType());
+            storageProvider = storageProviderRegistry.getProvider(library.getDefaultStorageType());
             List<String> watchPaths = persistence.getWatchPaths(library);
             String relativeDirPath = resolveRelativeDirPath(watchPaths, normalizedSource);
             UploadMetadata uploadMetadata = new UploadMetadata(
@@ -437,7 +444,7 @@ public class IngestWorkerService {
                     plannedEncryptedName != null ? plannedEncryptedName.getBytes(StandardCharsets.UTF_8) : null,
                     relativeDirPath
             );
-            UploadResult uploadResult = storageProvider.upload(normalizedSource, uploadMetadata);
+            uploadResult = storageProvider.upload(normalizedSource, uploadMetadata);
 
             // Phase 2c: Record UPLOADED, then commit domain hierarchy + DONE in single DB transaction
             persistence.markUploaded(job.getId(), uploadResult);
@@ -455,6 +462,7 @@ public class IngestWorkerService {
                     imageEntries,
                     coverRelativePath
             );
+            dbCommitted = true;
 
             persistence.findChapterByChecksum(libraryId, checksum)
                     .ifPresent(chapter -> captureCover(library, chapter.getId(), normalizedSource, relativeDirPath));
@@ -474,11 +482,41 @@ public class IngestWorkerService {
             }
             return completedJob;
         } catch (Exception e) {
+            if (!dbCommitted && storageProvider != null && uploadResult != null
+                    && uploadResult.storageType() == StorageType.GDRIVE_ENC
+                    && uploadResult.gdriveFileId() != null && !uploadResult.gdriveFileId().isBlank()) {
+                try {
+                    storageProvider.delete(new StorageLocation(
+                            StorageType.GDRIVE_ENC,
+                            null,
+                            uploadResult.gdriveFileId(),
+                            uploadResult.encryptedName(),
+                            uploadResult.keyId(),
+                            null
+                    ));
+                    log.info("Compensated remote GDrive file {} after DB commit failure", uploadResult.gdriveFileId());
+                } catch (Exception cleanupEx) {
+                    log.warn("Failed to compensate remote GDrive file {} after DB commit failure: {}",
+                            uploadResult.gdriveFileId(), cleanupEx.getMessage());
+                }
+            }
             persistence.markFailed(job.getId(), e.getMessage());
             if (e instanceof IOException ioe) {
                 throw ioe;
             }
             throw new IOException("Ingest failed for " + originalFilename + ": " + e.getMessage(), e);
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverIncompleteJobsOnStartup() {
+        try {
+            int recovered = recoverIncompleteJobs();
+            if (recovered > 0) {
+                log.info("Recovered {} incomplete ingest job(s) on application startup", recovered);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to recover incomplete ingest jobs on startup: {}", e.getMessage());
         }
     }
 

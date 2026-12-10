@@ -13,7 +13,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ExternalCliArchiveReader implements ArchiveReader {
+
+    private static final ConcurrentHashMap<String, Boolean> BINARY_AVAILABILITY_CACHE = new ConcurrentHashMap<>();
 
     private final String sevenZipBinary;
     private final String unrarBinary;
@@ -85,7 +89,7 @@ public class ExternalCliArchiveReader implements ArchiveReader {
                 ? List.of(unrarBinary, "p", "-inul", "--", absPath, entryName)
                 : List.of(sevenZipBinary, "e", "-so", "-y", "--", absPath, entryName);
 
-        runExtractionCommand(command, out, ArchiveLimits.MAX_TOTAL_UNCOMPRESSED_BYTES);
+        runExtractionCommand(command, out, ArchiveLimits.MAX_SINGLE_PAGE_BYTES);
     }
 
     @Override
@@ -113,6 +117,8 @@ public class ExternalCliArchiveReader implements ArchiveReader {
         pb.redirectErrorStream(true);
 
         Process process = pb.start();
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        Thread watchdog = startTimeoutWatchdog(process, ArchiveLimits.CLI_TIMEOUT_SECONDS, timedOut);
         List<String> lines = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -120,8 +126,19 @@ public class ExternalCliArchiveReader implements ArchiveReader {
             while ((line = reader.readLine()) != null) {
                 lines.add(line);
             }
+            if (timedOut.get()) {
+                throw new IOException("External archive command timed out after "
+                        + ArchiveLimits.CLI_TIMEOUT_SECONDS + "s: " + sevenZipBinary + " list");
+            }
             awaitProcess(process, sevenZipBinary + " list");
+        } catch (IOException e) {
+            if (timedOut.get()) {
+                throw new IOException("External archive command timed out after "
+                        + ArchiveLimits.CLI_TIMEOUT_SECONDS + "s: " + sevenZipBinary + " list", e);
+            }
+            throw e;
         } finally {
+            watchdog.interrupt();
             if (process.isAlive()) {
                 process.destroyForcibly();
             }
@@ -188,14 +205,41 @@ public class ExternalCliArchiveReader implements ArchiveReader {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         Process process = pb.start();
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        Thread watchdog = startTimeoutWatchdog(process, ArchiveLimits.CLI_TIMEOUT_SECONDS, timedOut);
+        String label = command.get(0) + " extract";
         try (InputStream in = process.getInputStream()) {
             ArchiveLimits.copyWithLimit(in, out, maxBytes);
-            awaitProcess(process, command.get(0) + " extract");
+            if (timedOut.get()) {
+                throw new IOException("External archive command timed out after "
+                        + ArchiveLimits.CLI_TIMEOUT_SECONDS + "s: " + label);
+            }
+            awaitProcess(process, label);
+        } catch (IOException e) {
+            if (timedOut.get()) {
+                throw new IOException("External archive command timed out after "
+                        + ArchiveLimits.CLI_TIMEOUT_SECONDS + "s: " + label, e);
+            }
+            throw e;
         } finally {
+            watchdog.interrupt();
             if (process.isAlive()) {
                 process.destroyForcibly();
             }
         }
+    }
+
+    private static Thread startTimeoutWatchdog(Process process, long timeoutSeconds, AtomicBoolean timedOut) {
+        return Thread.ofVirtual().name("manhwa-cli-timeout").start(() -> {
+            try {
+                if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                    timedOut.set(true);
+                    process.destroyForcibly();
+                }
+            } catch (InterruptedException ignored) {
+                // Cancelled before timeout
+            }
+        });
     }
 
     private static void awaitProcess(Process process, String label) throws IOException {
@@ -223,8 +267,18 @@ public class ExternalCliArchiveReader implements ArchiveReader {
     }
 
     private static boolean isBinaryAvailable(String binary) {
+        if (binary == null || binary.isBlank()) {
+            return false;
+        }
+        return BINARY_AVAILABILITY_CACHE.computeIfAbsent(binary, ExternalCliArchiveReader::probeBinary);
+    }
+
+    private static boolean probeBinary(String binary) {
         try {
-            Process p = new ProcessBuilder(binary, "i").redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(binary, "i")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
             boolean finished = p.waitFor(5, TimeUnit.SECONDS);
             if (!finished) {
                 p.destroyForcibly();

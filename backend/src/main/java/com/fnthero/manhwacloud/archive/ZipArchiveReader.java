@@ -85,8 +85,13 @@ public class ZipArchiveReader implements ArchiveReader {
                 throw new IOException("Cannot extract directory entry: " + entryName);
             }
 
+            if (header.getUncompressedSize() > ArchiveLimits.MAX_SINGLE_PAGE_BYTES) {
+                throw new IOException("Archive entry exceeds maximum allowed uncompressed size: "
+                        + ArchiveLimits.MAX_SINGLE_PAGE_BYTES + " bytes");
+            }
+
             try (InputStream in = zipFile.getInputStream(header)) {
-                ArchiveLimits.copyWithLimit(in, out, ArchiveLimits.MAX_TOTAL_UNCOMPRESSED_BYTES);
+                ArchiveLimits.copyWithLimit(in, out, ArchiveLimits.MAX_SINGLE_PAGE_BYTES);
             }
         }
     }

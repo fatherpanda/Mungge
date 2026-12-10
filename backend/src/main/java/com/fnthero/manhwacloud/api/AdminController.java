@@ -18,8 +18,10 @@ import com.fnthero.manhwacloud.gdrive.DriveFolderItem;
 import com.fnthero.manhwacloud.gdrive.GoogleDriveOAuthService;
 import com.fnthero.manhwacloud.security.AuthController;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.UserAuthCache;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -31,6 +33,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -51,6 +56,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/admin")
 public class AdminController {
 
+    private static final Logger log = LoggerFactory.getLogger(AdminController.class);
+
     private final GoogleDriveOAuthService oauthService;
     private final CacheEvictionScheduler cacheEvictionScheduler;
     private final IngestJobRepository ingestJobRepository;
@@ -62,6 +69,7 @@ public class AdminController {
     private final ChapterCacheResolver cacheResolver;
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
+    private final UserAuthCache userAuthCache;
 
     public AdminController(
             GoogleDriveOAuthService oauthService,
@@ -74,7 +82,8 @@ public class AdminController {
             LibraryRepository libraryRepository,
             ChapterCacheResolver cacheResolver,
             PasswordEncoder passwordEncoder,
-            AppProperties appProperties
+            AppProperties appProperties,
+            UserAuthCache userAuthCache
     ) {
         this.oauthService = oauthService;
         this.cacheEvictionScheduler = cacheEvictionScheduler;
@@ -87,6 +96,7 @@ public class AdminController {
         this.cacheResolver = cacheResolver;
         this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
+        this.userAuthCache = userAuthCache;
     }
 
     @GetMapping("/gdrive/status")
@@ -108,9 +118,10 @@ public class AdminController {
                     cacheResolver.restoreChapterLocally(ch.getId());
                     restoredCount++;
                 } catch (IOException e) {
+                    log.error("로컬 복원 중 오류 발생 (chapterId={}, title={})", ch.getId(), ch.getTitle(), e);
                     throw new ResponseStatusException(
                             HttpStatus.INTERNAL_SERVER_ERROR,
-                            "로컬 복원 중 오류가 발생했습니다 (" + ch.getTitle() + "): " + e.getMessage(),
+                            "로컬 복원 중 오류가 발생했습니다 (" + ch.getTitle() + ").",
                             e
                     );
                 }
@@ -152,9 +163,11 @@ public class AdminController {
         try {
             return oauthService.listFolders();
         } catch (IllegalStateException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+            log.warn("Google Drive 폴더 목록 조회 불가: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google Drive가 연결되어 있지 않습니다.", e);
         } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Google Drive 폴더 목록 조회 실패: " + e.getMessage(), e);
+            log.error("Google Drive 폴더 목록 조회 실패", e);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Google Drive 폴더 목록 조회에 실패했습니다.", e);
         }
     }
 
@@ -168,9 +181,11 @@ public class AdminController {
                     chapterRepository.countByStorageTypeIgnoreCase("GDRIVE_ENC")
             );
         } catch (IllegalArgumentException | IllegalStateException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+            log.warn("Google Drive 대상 폴더 설정 요청 오류: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google Drive 대상 폴더 요청이 올바르지 않습니다.", e);
         } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Google Drive 대상 폴더 설정 실패: " + e.getMessage(), e);
+            log.error("Google Drive 대상 폴더 설정 실패", e);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Google Drive 대상 폴더 설정에 실패했습니다.", e);
         }
     }
 
@@ -180,7 +195,8 @@ public class AdminController {
             GoogleDriveOAuthService.AuthorizationUrlResult result = oauthService.createAuthorizationUrl();
             return Map.of("url", result.authorizationUrl());
         } catch (IllegalStateException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            log.warn("Google Drive 인증 URL 생성 불가: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google Drive OAuth 설정이 완료되지 않았습니다.", e);
         }
     }
 
@@ -195,9 +211,11 @@ public class AdminController {
                     .header(HttpHeaders.LOCATION, URI.create("/settings?tab=cloud&gdrive=connected").toString())
                     .build();
         } catch (SecurityException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+            log.warn("Google Drive OAuth2 상태 검증 실패: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "OAuth2 인증 상태 검증에 실패했습니다.", e);
         } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "OAuth2 callback failed: " + e.getMessage(), e);
+            log.error("Google Drive OAuth2 callback failed", e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Google Drive 인증 처리에 실패했습니다.", e);
         }
     }
 
@@ -220,9 +238,9 @@ public class AdminController {
     }
 
     @GetMapping("/ingest/jobs")
-    public List<ApiDtos.IngestJobDto> listIngestJobs() {
-        return ingestJobRepository.findAll().stream()
-                .sorted(Comparator.comparing(IngestJobEntity::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+    public List<ApiDtos.IngestJobDto> listIngestJobs(@RequestParam(defaultValue = "200") int limit) {
+        int clampedLimit = Math.max(1, Math.min(limit, 1000));
+        return ingestJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, clampedLimit)).stream()
                 .map(ApiDtos.IngestJobDto::from)
                 .toList();
     }
@@ -273,6 +291,15 @@ public class AdminController {
         if (request.role() != null && !request.role().isBlank()) {
             String nextRole = normalizeRole(request.role());
             if (!nextRole.equals(user.getRole())) {
+                if ("ADMIN".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(nextRole)) {
+                    long adminCount = userRepository.countByRole("ADMIN");
+                    if (adminCount <= 1) {
+                        throw new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "마지막 관리자 계정은 일반 사용자로 강등할 수 없습니다."
+                        );
+                    }
+                }
                 user.setRole(nextRole);
                 invalidateSessions = true;
             }
@@ -285,8 +312,8 @@ public class AdminController {
             }
         }
         if (request.newPassword() != null && !request.newPassword().isBlank()) {
-            if (request.newPassword().length() < 4) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비밀번호는 4자 이상이어야 합니다.");
+            if (request.newPassword().length() < 6) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비밀번호는 6자 이상이어야 합니다.");
             }
             user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
             invalidateSessions = true;
@@ -294,7 +321,9 @@ public class AdminController {
         if (invalidateSessions) {
             user.setTokenVersion(user.getTokenVersion() + 1);
         }
-        return AuthController.UserDto.from(userRepository.save(user));
+        UserEntity saved = userRepository.save(user);
+        userAuthCache.invalidate(id);
+        return AuthController.UserDto.from(saved);
     }
 
     @DeleteMapping("/users/{id}")
@@ -314,6 +343,7 @@ public class AdminController {
             }
         }
         userRepository.delete(user);
+        userAuthCache.invalidate(id);
         return ResponseEntity.noContent().build();
     }
 
@@ -337,7 +367,7 @@ public class AdminController {
 
     public record CreateUserRequest(
             @NotBlank String username,
-            @NotBlank String password,
+            @NotBlank @Size(min = 6, max = 128) String password,
             String role,
             String maxAgeRating
     ) {

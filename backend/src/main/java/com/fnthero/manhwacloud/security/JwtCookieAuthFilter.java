@@ -1,7 +1,5 @@
 package com.fnthero.manhwacloud.security;
 
-import com.fnthero.manhwacloud.domain.UserEntity;
-import com.fnthero.manhwacloud.domain.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -18,17 +16,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Authenticates incoming requests from the HttpOnly `MANHWA_AUTH` JWT cookie
- * and verifies `users.token_version` against the database on every request.
+ * and verifies `users.token_version` using the short-TTL {@link UserAuthCache}.
  */
 @Component
 public class JwtCookieAuthFilter extends OncePerRequestFilter {
 
     private final JwtTokenService jwtTokenService;
-    private final UserRepository userRepository;
+    private final UserAuthCache userAuthCache;
 
-    public JwtCookieAuthFilter(JwtTokenService jwtTokenService, UserRepository userRepository) {
+    public JwtCookieAuthFilter(JwtTokenService jwtTokenService, UserAuthCache userAuthCache) {
         this.jwtTokenService = jwtTokenService;
-        this.userRepository = userRepository;
+        this.userAuthCache = userAuthCache;
     }
 
     @Override
@@ -46,21 +44,21 @@ public class JwtCookieAuthFilter extends OncePerRequestFilter {
     }
 
     private void authenticateIfVersionMatches(JwtTokenService.JwtClaims claims) {
-        Optional<UserEntity> userOpt = userRepository.findById(claims.userId());
+        Optional<UserAuthCache.CachedUserAuth> userOpt = userAuthCache.get(claims.userId());
         if (userOpt.isEmpty()) {
             return;
         }
-        UserEntity user = userOpt.get();
-        if (user.getTokenVersion() != claims.tokenVersion()) {
+        UserAuthCache.CachedUserAuth user = userOpt.get();
+        if (user.tokenVersion() != claims.tokenVersion()) {
             return; // Revoked token
         }
         AuthenticatedUser principal = new AuthenticatedUser(
-                user.getId(),
-                user.getUsername(),
-                user.getRole(),
-                user.getMaxAgeRating()
+                user.userId(),
+                user.username(),
+                user.role(),
+                user.maxAgeRating()
         );
-        List<SimpleGrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole()));
+        List<SimpleGrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.role()));
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(principal, null, authorities);
         SecurityContextHolder.getContext().setAuthentication(auth);

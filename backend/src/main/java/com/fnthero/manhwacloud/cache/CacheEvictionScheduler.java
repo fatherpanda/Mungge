@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -39,6 +40,7 @@ public class CacheEvictionScheduler {
     private final ReadingProgressRepository readingProgressRepository;
     private final AppProperties appProperties;
     private final PageThumbnailService thumbnails;
+    private final ReentrantLock evictionLock = new ReentrantLock();
 
     public CacheEvictionScheduler(
             ChapterCacheResolver cacheResolver,
@@ -60,28 +62,36 @@ public class CacheEvictionScheduler {
     }
 
     public int runEvictionPass(Instant now, long maxCacheBytes) {
-        cacheResolver.flushLastAccessedBatch();
-        int evicted = 0;
+        if (!evictionLock.tryLock()) {
+            log.debug("Cache eviction pass already in progress; skipping concurrent run");
+            return 0;
+        }
+        try {
+            cacheResolver.flushLastAccessedBatch();
+            int evicted = 0;
 
-        Instant completedCutoff = now.minus(Duration.ofHours(COMPLETED_RETENTION_HOURS));
-        Instant ttlCutoff = now.minus(Duration.ofDays(appProperties.cache().ttlDays()));
-        thumbnails.evictRestoredBundles(ttlCutoff);
+            Instant completedCutoff = now.minus(Duration.ofHours(COMPLETED_RETENTION_HOURS));
+            Instant ttlCutoff = now.minus(Duration.ofDays(appProperties.cache().ttlDays()));
+            thumbnails.evictRestoredBundles(ttlCutoff);
 
-        List<ChapterEntity> cachedChapters = chapterRepository.findByCachedTrueAndPinnedFalseOrderByLastAccessedAtAsc();
-        for (ChapterEntity chapter : cachedChapters) {
-            Instant lastAccessed = parseInstantOrEpoch(chapter.getLastAccessedAt(), chapter.getCachedAt());
-            boolean expiredByTtl = lastAccessed.isBefore(ttlCutoff);
-            boolean expiredByCompleted = lastAccessed.isBefore(completedCutoff) && isLatestProgressCompleted(chapter.getId());
+            List<ChapterEntity> cachedChapters = chapterRepository.findByCachedTrueAndPinnedFalseOrderByLastAccessedAtAsc();
+            for (ChapterEntity chapter : cachedChapters) {
+                Instant lastAccessed = parseInstantOrEpoch(chapter.getLastAccessedAt(), chapter.getCachedAt());
+                boolean expiredByTtl = lastAccessed.isBefore(ttlCutoff);
+                boolean expiredByCompleted = lastAccessed.isBefore(completedCutoff) && isLatestProgressCompleted(chapter.getId());
 
-            if (expiredByTtl || expiredByCompleted) {
-                if (tryEvictChapter(chapter)) {
-                    evicted++;
+                if (expiredByTtl || expiredByCompleted) {
+                    if (tryEvictChapter(chapter)) {
+                        evicted++;
+                    }
                 }
             }
-        }
 
-        evicted += evictByLruToTarget(maxCacheBytes);
-        return evicted;
+            evicted += evictByLruToTarget(maxCacheBytes);
+            return evicted;
+        } finally {
+            evictionLock.unlock();
+        }
     }
 
     public int evictByLruToTarget() {
@@ -113,15 +123,23 @@ public class CacheEvictionScheduler {
     }
 
     public int evictAllUnused() {
-        cacheResolver.flushLastAccessedBatch();
-        int evicted = 0;
-        List<ChapterEntity> cached = chapterRepository.findByCachedTrueAndPinnedFalseOrderByLastAccessedAtAsc();
-        for (ChapterEntity chapter : cached) {
-            if (tryEvictChapter(chapter)) {
-                evicted++;
-            }
+        if (!evictionLock.tryLock()) {
+            log.debug("Cache eviction already in progress; skipping concurrent evictAllUnused");
+            return 0;
         }
-        return evicted;
+        try {
+            cacheResolver.flushLastAccessedBatch();
+            int evicted = 0;
+            List<ChapterEntity> cached = chapterRepository.findByCachedTrueAndPinnedFalseOrderByLastAccessedAtAsc();
+            for (ChapterEntity chapter : cached) {
+                if (tryEvictChapter(chapter)) {
+                    evicted++;
+                }
+            }
+            return evicted;
+        } finally {
+            evictionLock.unlock();
+        }
     }
 
     public CacheStatus getCacheStatus() {

@@ -51,7 +51,12 @@ RUN set -eux; \
 WORKDIR /app
 COPY --from=backend-builder /workspace/backend/target/manhwa-cloud-*.jar /app/app.jar
 
-RUN mkdir -p /data/db /data/thumbnails /data/cache /data/watch /data/backups
+RUN addgroup -S manhwa \
+    && adduser -S -G manhwa manhwa \
+    && mkdir -p /data/db /data/thumbnails /data/cache/.tmp /data/watch /data/backups \
+    && chown -R manhwa:manhwa /app /data
+
+USER manhwa
 
 VOLUME ["/data"]
 EXPOSE 8080

@@ -17,6 +17,14 @@ public interface SeriesRepository extends JpaRepository<SeriesEntity, Long> {
     Optional<SeriesEntity> findByLibraryIdAndWebtoonFolderPath(Long libraryId, String webtoonFolderPath);
     long countByLibraryId(Long libraryId);
 
+    @Query("select s.libraryId as libraryId, count(s) as count from SeriesEntity s group by s.libraryId")
+    List<LibrarySeriesCount> countSeriesGroupedByLibraryId();
+
+    interface LibrarySeriesCount {
+        Long getLibraryId();
+        long getCount();
+    }
+
     @Transactional
     @Modifying
     @Query("update SeriesEntity s set s.coverPath = :coverPath, s.updatedAt = :updatedAt where s.id = :id and s.coverLocked = false")

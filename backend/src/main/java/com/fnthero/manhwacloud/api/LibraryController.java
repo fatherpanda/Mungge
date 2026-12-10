@@ -2,6 +2,7 @@ package com.fnthero.manhwacloud.api;
 
 import com.fnthero.manhwacloud.cache.ChapterCacheResolver;
 import com.fnthero.manhwacloud.cache.PageThumbnailService;
+import com.fnthero.manhwacloud.config.AppProperties;
 import com.fnthero.manhwacloud.domain.ChapterEntity;
 import com.fnthero.manhwacloud.domain.ChapterRepository;
 import com.fnthero.manhwacloud.domain.LibraryEntity;
@@ -14,6 +15,7 @@ import com.fnthero.manhwacloud.ingest.LibraryScanReport;
 import com.fnthero.manhwacloud.ingest.LibraryCloudSyncService;
 import com.fnthero.manhwacloud.reader.ReaderSettingsResolver;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.storage.StorageLocation;
 import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
 import com.fnthero.manhwacloud.storage.StorageType;
@@ -21,9 +23,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +62,8 @@ public class LibraryController {
     private final ChapterCacheResolver cacheResolver;
     private final StorageProviderRegistry storageProviderRegistry;
     private final PageThumbnailService pageThumbnails;
+    private final AppProperties appProperties;
+    private final ContentAccessService contentAccessService;
 
     public LibraryController(
             LibraryRepository libraryRepository,
@@ -69,7 +75,9 @@ public class LibraryController {
             LibraryCloudSyncService libraryCloudSyncService,
             ChapterCacheResolver cacheResolver,
             StorageProviderRegistry storageProviderRegistry,
-            PageThumbnailService pageThumbnails
+            PageThumbnailService pageThumbnails,
+            AppProperties appProperties,
+            ContentAccessService contentAccessService
     ) {
         this.libraryRepository = libraryRepository;
         this.libraryFolderRepository = libraryFolderRepository;
@@ -81,16 +89,38 @@ public class LibraryController {
         this.cacheResolver = cacheResolver;
         this.storageProviderRegistry = storageProviderRegistry;
         this.pageThumbnails = pageThumbnails;
+        this.appProperties = appProperties;
+        this.contentAccessService = contentAccessService;
     }
 
     @GetMapping
-    public List<ApiDtos.LibraryDto> listLibraries() {
-        return libraryRepository.findAll().stream()
+    public List<ApiDtos.LibraryDto> listLibraries(Authentication authentication) {
+        ContentAccessService.AccessContext access = contentAccessService.resolveContext(authentication);
+        List<LibraryEntity> libraries = libraryRepository.findAll().stream()
+                .filter(lib -> access.canAccessLibrary(lib.getId()))
                 .sorted(Comparator.comparing(LibraryEntity::getId))
+                .toList();
+        if (libraries.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Long> seriesCountByLibrary = new HashMap<>();
+        for (SeriesRepository.LibrarySeriesCount row : seriesRepository.countSeriesGroupedByLibraryId()) {
+            if (row.getLibraryId() != null) {
+                seriesCountByLibrary.put(row.getLibraryId(), row.getCount());
+            }
+        }
+        List<Long> libraryIds = libraries.stream().map(LibraryEntity::getId).toList();
+        Map<Long, List<String>> foldersByLibrary = new HashMap<>();
+        for (LibraryFolderEntity folder : libraryFolderRepository.findByLibraryIdInOrderByIdAsc(libraryIds)) {
+            if (folder.getPath() != null && !folder.getPath().isBlank()) {
+                foldersByLibrary.computeIfAbsent(folder.getLibraryId(), k -> new ArrayList<>()).add(folder.getPath());
+            }
+        }
+        return libraries.stream()
                 .map(lib -> ApiDtos.LibraryDto.from(
                         lib,
-                        seriesRepository.countByLibraryId(lib.getId()),
-                        resolveFolderPaths(lib)
+                        seriesCountByLibrary.getOrDefault(lib.getId(), 0L),
+                        resolveFolderPaths(lib, foldersByLibrary.get(lib.getId()))
                 ))
                 .toList();
     }
@@ -207,10 +237,14 @@ public class LibraryController {
         requireAdmin(authentication);
         LibraryEntity library = request.libraryId() == null ? null : libraryRepository.findById(request.libraryId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Library not found: " + request.libraryId()));
-        List<String> watchPaths = request.watchPaths() == null
+        List<String> rawWatchPaths = request.watchPaths() == null
                 ? (library == null ? List.of() : resolveFolderPaths(library))
                 : request.watchPaths().stream().filter(path -> path != null && !path.isBlank())
                         .map(String::trim).distinct().toList();
+        List<String> watchPaths = rawWatchPaths.stream()
+                .map(this::validateWatchPath)
+                .distinct()
+                .toList();
         try {
             return ingestWorkerService.previewWatchCleanup(request.libraryId(), watchPaths);
         } catch (IOException | IllegalArgumentException e) {
@@ -236,8 +270,19 @@ public class LibraryController {
     }
 
     private void triggerCloudSyncIfEnabled(LibraryEntity library) {
-        if ("GDRIVE_ENC".equalsIgnoreCase(library.getDefaultStorageType())) {
-            libraryCloudSyncService.syncLibraryToGDriveAsync(library.getId());
+        if (!"GDRIVE_ENC".equalsIgnoreCase(library.getDefaultStorageType())) {
+            return;
+        }
+        long libraryId = library.getId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    libraryCloudSyncService.syncLibraryToGDriveAsync(libraryId);
+                }
+            });
+        } else {
+            libraryCloudSyncService.syncLibraryToGDriveAsync(libraryId);
         }
     }
 
@@ -273,7 +318,11 @@ public class LibraryController {
                 .map(LibraryFolderEntity::getPath)
                 .filter(p -> p != null && !p.isBlank())
                 .toList();
-        if (!folderPaths.isEmpty()) {
+        return resolveFolderPaths(lib, folderPaths);
+    }
+
+    private List<String> resolveFolderPaths(LibraryEntity lib, List<String> folderPaths) {
+        if (folderPaths != null && !folderPaths.isEmpty()) {
             return folderPaths;
         }
         if (lib.getWatchPath() != null && !lib.getWatchPath().isBlank()) {
@@ -298,18 +347,74 @@ public class LibraryController {
         libraryFolderRepository.saveAll(entities);
     }
 
-    private static List<String> normalizeRequestPaths(LibraryUpsertRequest request) {
+    private List<String> normalizeRequestPaths(LibraryUpsertRequest request) {
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         if (request.watchPaths() != null) {
             for (String p : request.watchPaths()) {
                 if (p != null && !p.isBlank()) {
-                    unique.add(p.trim());
+                    unique.add(validateWatchPath(p));
                 }
             }
         } else if (request.watchPath() != null && !request.watchPath().isBlank()) {
-            unique.add(request.watchPath().trim());
+            unique.add(validateWatchPath(request.watchPath()));
         }
         return List.copyOf(unique);
+    }
+
+    private String validateWatchPath(String rawPath) {
+        Path rootPath = appProperties.basePath();
+        Path realRoot;
+        try {
+            realRoot = Files.exists(rootPath) ? rootPath.toRealPath() : rootPath;
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "루트 디렉터리 확인 실패", e);
+        }
+
+        Path parsed;
+        try {
+            parsed = Path.of(rawPath.trim());
+        } catch (InvalidPathException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "잘못된 경로 형식입니다.", e);
+        }
+
+        Path targetPath = parsed.isAbsolute()
+                ? parsed.normalize()
+                : rootPath.resolve(parsed).normalize();
+
+        if (!targetPath.startsWith(rootPath)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+        }
+
+        try {
+            if (Files.exists(targetPath)) {
+                Path realTarget = targetPath.toRealPath();
+                if (!realTarget.startsWith(realRoot)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+                }
+            } else {
+                if (Files.isSymbolicLink(targetPath)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+                }
+                Path probe = targetPath.getParent();
+                while (probe != null && !Files.exists(probe)) {
+                    if (Files.isSymbolicLink(probe)) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+                    }
+                    probe = probe.getParent();
+                }
+                if (probe == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+                }
+                Path realAncestor = probe.toRealPath();
+                if (!realAncestor.startsWith(realRoot)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "허용되지 않은 경로입니다.");
+                }
+            }
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로 접근에 실패했습니다.", e);
+        }
+
+        return targetPath.toString();
     }
 
     private void applyDefaultReaderSettingsIfPresent(long libraryId, LibraryUpsertRequest request) {

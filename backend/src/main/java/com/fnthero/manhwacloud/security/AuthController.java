@@ -12,15 +12,22 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -33,19 +40,28 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/auth")
 public class AuthController {
 
+    private static final int MAX_LOGIN_ATTEMPTS_PER_WINDOW = 15;
+    private static final Duration LOGIN_RATE_LIMIT_WINDOW = Duration.ofMinutes(1);
+    private static final int MAX_TRACKED_LOGIN_KEYS = 2048;
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final UserAuthCache userAuthCache;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final Object setupLock = new Object();
+    private final ConcurrentHashMap<String, Deque<Instant>> loginAttempts = new ConcurrentHashMap<>();
 
     public AuthController(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService
+            JwtTokenService jwtTokenService,
+            UserAuthCache userAuthCache
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.userAuthCache = userAuthCache;
     }
 
     @GetMapping("/status")
@@ -61,28 +77,31 @@ public class AuthController {
     }
 
     @PostMapping("/setup")
+    @Transactional
     public ResponseEntity<UserDto> setupAdmin(
             @Valid @RequestBody AuthCredentialsRequest request,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse
     ) {
-        if (userRepository.countByRole("ADMIN") > 0) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Initial admin setup is already completed");
-        }
-        if (userRepository.findByUsername(request.username().trim()).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists");
-        }
+        synchronized (setupLock) {
+            if (userRepository.countByRole("ADMIN") > 0) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Initial admin setup is already completed");
+            }
+            if (userRepository.findByUsername(request.username().trim()).isPresent()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists");
+            }
 
-        UserEntity admin = new UserEntity();
-        admin.setUsername(request.username().trim());
-        admin.setPasswordHash(passwordEncoder.encode(request.password()));
-        admin.setRole("ADMIN");
-        admin.setMaxAgeRating("ADULT");
-        admin.setTokenVersion(0);
-        admin = userRepository.save(admin);
+            UserEntity admin = new UserEntity();
+            admin.setUsername(request.username().trim());
+            admin.setPasswordHash(passwordEncoder.encode(request.password()));
+            admin.setRole("ADMIN");
+            admin.setMaxAgeRating("ADULT");
+            admin.setTokenVersion(0);
+            admin = userRepository.saveAndFlush(admin);
 
-        issueAuthCookie(admin, httpRequest, httpResponse);
-        return ResponseEntity.status(HttpStatus.CREATED).body(UserDto.from(admin));
+            issueAuthCookie(admin, httpRequest, httpResponse);
+            return ResponseEntity.status(HttpStatus.CREATED).body(UserDto.from(admin));
+        }
     }
 
     @PostMapping("/login")
@@ -91,7 +110,10 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse
     ) {
-        UserEntity user = userRepository.findByUsername(request.username().trim())
+        String username = request.username().trim();
+        checkLoginRateLimit(httpRequest, username);
+
+        UserEntity user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
@@ -100,6 +122,48 @@ public class AuthController {
 
         issueAuthCookie(user, httpRequest, httpResponse);
         return ResponseEntity.ok(UserDto.from(user));
+    }
+
+    public void resetLoginRateLimiter() {
+        loginAttempts.clear();
+    }
+
+    private void checkLoginRateLimit(HttpServletRequest httpRequest, String username) {
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(LOGIN_RATE_LIMIT_WINDOW);
+        if (loginAttempts.size() > MAX_TRACKED_LOGIN_KEYS) {
+            pruneExpiredLoginAttempts(cutoff);
+        }
+
+        String clientIp = httpRequest != null && httpRequest.getRemoteAddr() != null
+                ? httpRequest.getRemoteAddr()
+                : "unknown";
+        String key = clientIp + "|" + username.toLowerCase(Locale.ROOT);
+        Deque<Instant> timestamps = loginAttempts.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= MAX_LOGIN_ATTEMPTS_PER_WINDOW) {
+                throw new ResponseStatusException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요."
+                );
+            }
+            timestamps.addLast(now);
+        }
+    }
+
+    private void pruneExpiredLoginAttempts(Instant cutoff) {
+        loginAttempts.entrySet().removeIf(entry -> {
+            Deque<Instant> timestamps = entry.getValue();
+            synchronized (timestamps) {
+                while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
+                    timestamps.pollFirst();
+                }
+                return timestamps.isEmpty();
+            }
+        });
     }
 
     @PostMapping("/logout")
@@ -113,6 +177,7 @@ public class AuthController {
                 user.setTokenVersion(user.getTokenVersion() + 1);
                 userRepository.save(user);
             });
+            userAuthCache.invalidate(principal.userId());
         }
         clearAuthCookie(httpRequest, httpResponse);
         return ResponseEntity.noContent().build();

@@ -12,7 +12,9 @@ import com.fnthero.manhwacloud.security.KavitaApiKey;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -108,9 +110,15 @@ public class KavitaController {
     @Transactional(readOnly = true)
     public List<VolumeResult> volumes(@RequestParam long seriesId) {
         findSeries(seriesId);
+        Map<Long, List<ChapterEntity>> chaptersByVolume = new HashMap<>();
+        for (ChapterEntity ch : chapters.findBySeriesIdOrderByChapterNumberAsc(seriesId)) {
+            if (ch.getVolumeId() != null) {
+                chaptersByVolume.computeIfAbsent(ch.getVolumeId(), k -> new ArrayList<>()).add(ch);
+            }
+        }
         return volumes.findBySeriesIdOrderByVolumeNumberAsc(seriesId).stream()
                 .map(volume -> new VolumeResult(volume.getId(), volume.getCoverPath(), volume.isCoverLocked(),
-                        chapters.findByVolumeIdOrderByChapterNumberAsc(volume.getId()).stream()
+                        chaptersByVolume.getOrDefault(volume.getId(), List.of()).stream()
                                 .map(ChapterResult::from).toList()))
                 .toList();
     }

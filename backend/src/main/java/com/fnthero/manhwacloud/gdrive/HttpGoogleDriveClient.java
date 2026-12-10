@@ -112,13 +112,13 @@ public class HttpGoogleDriveClient implements GoogleDriveClient {
 
     @Override
     public String findOrCreateFolder(String accessToken, String folderName, String parentFolderId) throws IOException {
-        String escapedName = folderName.replace("'", "\\'");
+        String escapedName = escapeDriveQueryValue(folderName);
         StringBuilder q = new StringBuilder();
         q.append("mimeType='").append(FOLDER_MIME_TYPE)
                 .append("' and name='").append(escapedName)
                 .append("' and trashed=false");
         if (parentFolderId != null && !parentFolderId.isBlank()) {
-            q.append(" and '").append(parentFolderId).append("' in parents");
+            q.append(" and '").append(escapeDriveQueryValue(parentFolderId)).append("' in parents");
         }
 
         String encodedQuery = URLEncoder.encode(q.toString(), StandardCharsets.UTF_8);
@@ -159,7 +159,7 @@ public class HttpGoogleDriveClient implements GoogleDriveClient {
         StringBuilder q = new StringBuilder();
         q.append("mimeType='").append(FOLDER_MIME_TYPE).append("' and trashed=false");
         if (parentFolderId != null && !parentFolderId.isBlank()) {
-            String escapedParent = parentFolderId.replace("'", "\\'");
+            String escapedParent = escapeDriveQueryValue(parentFolderId);
             q.append(" and '").append(escapedParent).append("' in parents");
         } else {
             q.append(" and 'root' in parents");
@@ -192,6 +192,42 @@ public class HttpGoogleDriveClient implements GoogleDriveClient {
             }
         }
         return folders;
+    }
+
+    @Override
+    public List<DriveFolderItem> listFilesInFolder(String accessToken, String parentFolderId) throws IOException {
+        if (parentFolderId == null || parentFolderId.isBlank()) {
+            return List.of();
+        }
+        String escapedParent = escapeDriveQueryValue(parentFolderId);
+        String q = "mimeType!='" + FOLDER_MIME_TYPE + "' and trashed=false and '" + escapedParent + "' in parents";
+        String encodedQuery = URLEncoder.encode(q, StandardCharsets.UTF_8);
+        String encodedOrderBy = URLEncoder.encode("name desc", StandardCharsets.UTF_8);
+        URI uri = URI.create(driveFilesEndpoint
+                + "?q=" + encodedQuery
+                + "&fields=files(id,name)"
+                + "&orderBy=" + encodedOrderBy
+                + "&pageSize=100");
+
+        HttpRequest listReq = HttpRequest.newBuilder(uri)
+                .header("Authorization", "Bearer " + accessToken)
+                .timeout(Duration.ofSeconds(30))
+                .GET()
+                .build();
+
+        JsonNode listJson = sendJson(listReq);
+        JsonNode files = listJson.path("files");
+        List<DriveFolderItem> result = new ArrayList<>();
+        if (files.isArray()) {
+            for (JsonNode file : files) {
+                String id = file.path("id").asText("");
+                String name = file.path("name").asText("");
+                if (!id.isBlank()) {
+                    result.add(new DriveFolderItem(id, name));
+                }
+            }
+        }
+        return result;
     }
 
     @Override
@@ -396,6 +432,13 @@ public class HttpGoogleDriveClient implements GoogleDriveClient {
         } catch (Exception ignored) {
             return "";
         }
+    }
+
+    static String escapeDriveQueryValue(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("'", "\\'");
     }
 
     private static String urlEncode(String value) {

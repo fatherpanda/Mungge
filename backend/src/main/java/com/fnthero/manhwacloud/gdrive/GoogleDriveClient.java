@@ -26,6 +26,10 @@ public interface GoogleDriveClient {
 
     List<DriveFolderItem> listFolders(String accessToken, String parentFolderId) throws IOException;
 
+    default List<DriveFolderItem> listFilesInFolder(String accessToken, String parentFolderId) throws IOException {
+        return List.of();
+    }
+
     String uploadResumable(String accessToken, Path filePath, String remoteName, String parentFolderId) throws IOException;
 
     void replaceResumable(String accessToken, Path filePath, String fileId) throws IOException;

@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Lock;
@@ -60,7 +61,7 @@ public class ChapterCacheResolver {
                 t.setDaemon(true);
                 return t;
             },
-            new ThreadPoolExecutor.DiscardPolicy()
+            new ThreadPoolExecutor.AbortPolicy()
     );
 
     private final ChapterRepository chapterRepository;
@@ -303,7 +304,9 @@ public class ChapterCacheResolver {
         writeLock.lock();
         try {
             setChapterPinned(chapterId, true);
-            coverFiles.keepChapterLocally(chapterId);
+            if (coverFiles != null) {
+                coverFiles.keepChapterLocally(chapterId);
+            }
         } finally {
             writeLock.unlock();
         }
@@ -344,15 +347,19 @@ public class ChapterCacheResolver {
         if (!inFlightPrefetches.add(targetChapterId)) {
             return;
         }
-        prefetchExecutor.execute(() -> {
-            try {
-                withCachedChapter(targetChapterId, path -> null);
-            } catch (Exception ignored) {
-                // Best-effort prefetch
-            } finally {
-                inFlightPrefetches.remove(targetChapterId);
-            }
-        });
+        try {
+            prefetchExecutor.execute(() -> {
+                try {
+                    withCachedChapter(targetChapterId, path -> null);
+                } catch (Exception ignored) {
+                    // Best-effort prefetch
+                } finally {
+                    inFlightPrefetches.remove(targetChapterId);
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            inFlightPrefetches.remove(targetChapterId);
+        }
     }
 
     @Scheduled(fixedDelay = 120_000L)
@@ -373,10 +380,10 @@ public class ChapterCacheResolver {
     }
 
     private void ensureFreeSpaceBeforeDownload() throws IOException {
-        Path storageRoot = appProperties.localStorageDir();
-        Files.createDirectories(storageRoot);
+        Path cacheRoot = appProperties.cacheDir();
+        Files.createDirectories(cacheRoot);
         long minFreeBytes = (long) appProperties.cache().minFreeGb() * BYTES_PER_GB;
-        FileStore store = Files.getFileStore(storageRoot);
+        FileStore store = Files.getFileStore(cacheRoot);
         if (store.getUsableSpace() < minFreeBytes) {
             CacheEvictionScheduler evictionScheduler = evictionSchedulerProvider.getIfAvailable();
             if (evictionScheduler != null) {

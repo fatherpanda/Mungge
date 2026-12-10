@@ -15,6 +15,8 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
 import javax.crypto.SecretKey;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class JwtTokenService {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtTokenService.class);
 
     public static final String AUTH_COOKIE_NAME = "MANHWA_AUTH";
     public static final Duration TOKEN_TTL = Duration.ofDays(7);
@@ -79,6 +83,7 @@ public class JwtTokenService {
     private static SecretKey deriveKey(String rawSecret) {
         byte[] keyBytes;
         if (rawSecret == null || rawSecret.isBlank()) {
+            log.warn("MANHWA_JWT_SECRET is not configured. Using an ephemeral random key; existing sessions will be invalidated on restart.");
             keyBytes = new byte[32];
             new SecureRandom().nextBytes(keyBytes);
         } else {
@@ -86,6 +91,7 @@ public class JwtTokenService {
             if (utf8.length >= 32) {
                 keyBytes = utf8;
             } else {
+                log.warn("MANHWA_JWT_SECRET is shorter than 32 bytes ({} bytes). Deriving a 256-bit key via SHA-256; configure at least 32 bytes for production.", utf8.length);
                 try {
                     keyBytes = MessageDigest.getInstance("SHA-256").digest(utf8);
                 } catch (NoSuchAlgorithmException e) {

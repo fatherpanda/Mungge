@@ -1,5 +1,6 @@
 package com.fnthero.manhwacloud.gdrive;
 
+import com.fnthero.manhwacloud.config.AppProperties;
 import com.fnthero.manhwacloud.crypto.StreamingCryptoService;
 import com.fnthero.manhwacloud.domain.GDriveFolderEntity;
 import com.fnthero.manhwacloud.domain.GDriveFolderRepository;
@@ -48,6 +49,7 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
     private final GoogleDriveOAuthService oauthService;
     private final StreamingCryptoService cryptoService;
     private final GDriveFolderRepository gdriveFolderRepository;
+    private final AppProperties appProperties;
     private final Semaphore uploadSemaphore;
     private final int maxRetries;
     private final long baseBackoffMs;
@@ -59,13 +61,15 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
             GoogleDriveClient driveClient,
             GoogleDriveOAuthService oauthService,
             StreamingCryptoService cryptoService,
-            GDriveFolderRepository gdriveFolderRepository
+            GDriveFolderRepository gdriveFolderRepository,
+            AppProperties appProperties
     ) {
         this(
                 driveClient,
                 oauthService,
                 cryptoService,
                 gdriveFolderRepository,
+                appProperties,
                 DEFAULT_MAX_CONCURRENT_UPLOADS,
                 DEFAULT_MAX_RETRIES,
                 DEFAULT_BASE_BACKOFF_MS
@@ -80,7 +84,7 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
             int maxRetries,
             long baseBackoffMs
     ) {
-        this(driveClient, oauthService, cryptoService, null, maxConcurrentUploads, maxRetries, baseBackoffMs);
+        this(driveClient, oauthService, cryptoService, null, null, maxConcurrentUploads, maxRetries, baseBackoffMs);
     }
 
     public GDriveEncryptedStorageProvider(
@@ -92,10 +96,24 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
             int maxRetries,
             long baseBackoffMs
     ) {
+        this(driveClient, oauthService, cryptoService, gdriveFolderRepository, null, maxConcurrentUploads, maxRetries, baseBackoffMs);
+    }
+
+    public GDriveEncryptedStorageProvider(
+            GoogleDriveClient driveClient,
+            GoogleDriveOAuthService oauthService,
+            StreamingCryptoService cryptoService,
+            GDriveFolderRepository gdriveFolderRepository,
+            AppProperties appProperties,
+            int maxConcurrentUploads,
+            int maxRetries,
+            long baseBackoffMs
+    ) {
         this.driveClient = driveClient;
         this.oauthService = oauthService;
         this.cryptoService = cryptoService;
         this.gdriveFolderRepository = gdriveFolderRepository;
+        this.appProperties = appProperties;
         this.uploadSemaphore = new Semaphore(maxConcurrentUploads);
         this.maxRetries = maxRetries;
         this.baseBackoffMs = baseBackoffMs;
@@ -139,7 +157,7 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
     private UploadResult storeEncrypted(Path sourceFile, String encryptedName, byte[] aad, UploadAction upload)
             throws IOException {
         ensureCircuitClosed();
-        Path tempEncrypted = Files.createTempFile("manhwa-enc-up-", ".enc");
+        Path tempEncrypted = createEncryptedTempFile();
         try {
             cryptoService.encryptFile(sourceFile, tempEncrypted, aad);
             long encryptedSize = Files.size(tempEncrypted);
@@ -170,6 +188,15 @@ public class GDriveEncryptedStorageProvider implements StorageProvider {
     @FunctionalInterface
     private interface UploadAction {
         String transfer(Path encryptedFile) throws IOException;
+    }
+
+    private Path createEncryptedTempFile() throws IOException {
+        if (appProperties != null) {
+            Path tempDir = appProperties.cacheDir().resolve(".tmp");
+            Files.createDirectories(tempDir);
+            return Files.createTempFile(tempDir, "manhwa-enc-up-", ".enc");
+        }
+        return Files.createTempFile("manhwa-enc-up-", ".enc");
     }
 
     @Override

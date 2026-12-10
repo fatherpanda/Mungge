@@ -4,6 +4,8 @@ import com.fnthero.manhwacloud.cache.ChapterCacheResolver;
 import com.fnthero.manhwacloud.cache.PageThumbnailService;
 import com.fnthero.manhwacloud.domain.ChapterEntity;
 import com.fnthero.manhwacloud.domain.ChapterRepository;
+import com.fnthero.manhwacloud.domain.ChapterThumbnailBundleEntity;
+import com.fnthero.manhwacloud.domain.ChapterThumbnailBundleRepository;
 import com.fnthero.manhwacloud.domain.ReadingProgressEntity;
 import com.fnthero.manhwacloud.domain.ReadingProgressRepository;
 import com.fnthero.manhwacloud.domain.ReadingProgressRevisionRepository;
@@ -14,6 +16,7 @@ import com.fnthero.manhwacloud.domain.VolumeRepository;
 import com.fnthero.manhwacloud.metadata.SeriesTagService;
 import com.fnthero.manhwacloud.reader.ReaderSettingsResolver;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.storage.StorageLocation;
 import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
 import com.fnthero.manhwacloud.storage.StorageType;
@@ -38,6 +41,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,6 +69,8 @@ public class SeriesController {
     private final SeriesTagService seriesTagService;
     private final SmartFilterService smartFilterService;
     private final PageThumbnailService pageThumbnails;
+    private final ChapterThumbnailBundleRepository thumbnailBundleRepository;
+    private final ContentAccessService contentAccessService;
 
     public SeriesController(
             SeriesRepository seriesRepository,
@@ -76,7 +83,9 @@ public class SeriesController {
             StorageProviderRegistry storageProviderRegistry,
             SeriesTagService seriesTagService,
             SmartFilterService smartFilterService,
-            PageThumbnailService pageThumbnails
+            PageThumbnailService pageThumbnails,
+            ChapterThumbnailBundleRepository thumbnailBundleRepository,
+            ContentAccessService contentAccessService
     ) {
         this.seriesRepository = seriesRepository;
         this.volumeRepository = volumeRepository;
@@ -89,6 +98,8 @@ public class SeriesController {
         this.seriesTagService = seriesTagService;
         this.smartFilterService = smartFilterService;
         this.pageThumbnails = pageThumbnails;
+        this.thumbnailBundleRepository = thumbnailBundleRepository;
+        this.contentAccessService = contentAccessService;
     }
 
     @GetMapping
@@ -131,6 +142,7 @@ public class SeriesController {
         long userId = resolveUserId(authentication);
         SeriesEntity series = seriesRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
+        contentAccessService.assertCanAccessSeries(authentication, series);
 
         List<ChapterEntity> allChapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id);
         Map<Long, Long> revisions = userId > 0 ? readingProgressRevisions.findByUserAndSeries(userId, id) : Map.of();
@@ -147,10 +159,17 @@ public class SeriesController {
                         userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
                 .toList();
 
+        Map<Long, List<ChapterEntity>> chaptersByVolume = new HashMap<>();
+        for (ChapterEntity ch : allChapters) {
+            if (ch.getVolumeId() != null) {
+                chaptersByVolume.computeIfAbsent(ch.getVolumeId(), k -> new ArrayList<>()).add(ch);
+            }
+        }
+
         List<VolumeEntity> volumes = volumeRepository.findBySeriesIdOrderByVolumeNumberAsc(id);
         List<ApiDtos.VolumeDto> volumeDtos = volumes.stream()
                 .map(vol -> {
-                    List<ApiDtos.ChapterDto> volChapters = chapterRepository.findByVolumeIdOrderByChapterNumberAsc(vol.getId())
+                    List<ApiDtos.ChapterDto> volChapters = chaptersByVolume.getOrDefault(vol.getId(), List.of())
                             .stream()
                             .map(ch -> ApiDtos.ChapterDto.from(ch, progressByChapter.get(ch.getId()),
                                     userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
@@ -271,30 +290,69 @@ public class SeriesController {
         requireAdmin(authentication);
         SeriesEntity series = seriesRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
-        for (ChapterEntity ch : chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id)) {
+
+        List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(id);
+        List<Path> localFilesToDelete = new ArrayList<>();
+        List<StorageLocation> remoteLocationsToDelete = new ArrayList<>();
+        List<Long> chapterIds = new ArrayList<>(chapters.size());
+
+        for (ChapterEntity ch : chapters) {
+            chapterIds.add(ch.getId());
             if ("LOCAL".equalsIgnoreCase(ch.getStorageType()) || ch.isCached()) {
+                localFilesToDelete.add(cacheResolver.resolveChapterFilePath(ch));
+            }
+            if (deleteRemote && "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType())
+                    && ch.getGdriveFileId() != null && !ch.getGdriveFileId().isBlank()) {
+                remoteLocationsToDelete.add(new StorageLocation(
+                        StorageType.GDRIVE_ENC, null, ch.getGdriveFileId(), ch.getEncryptedName(), ch.getKeyId(), null
+                ));
+            }
+            // Reads DB metadata inside transaction and defers actual file/remote removal to afterCommit.
+            cacheResolver.deleteCoverFiles(ch.getId(), deleteRemote);
+        }
+
+        if (deleteRemote && !chapterIds.isEmpty()) {
+            for (ChapterThumbnailBundleEntity bundle : thumbnailBundleRepository.findAllById(chapterIds)) {
+                remoteLocationsToDelete.add(new StorageLocation(
+                        StorageType.GDRIVE_ENC, null, bundle.getGdriveFileId(), bundle.getEncryptedName(), bundle.getKeyId(), null
+                ));
+            }
+        }
+
+        seriesRepository.delete(series);
+
+        Runnable externalCleanup = () -> {
+            for (Path localFile : localFilesToDelete) {
                 try {
-                    Path localFile = cacheResolver.resolveChapterFilePath(ch);
                     cacheResolver.removeCachedCoverFiles(localFile);
                     Files.deleteIfExists(localFile);
                 } catch (IOException ignored) {
                     // Best-effort local file cleanup
                 }
             }
-            if (deleteRemote && "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType())
-                    && ch.getGdriveFileId() != null && !ch.getGdriveFileId().isBlank()) {
+            for (StorageLocation location : remoteLocationsToDelete) {
                 try {
-                    storageProviderRegistry.getProvider(StorageType.GDRIVE_ENC).delete(new StorageLocation(
-                            StorageType.GDRIVE_ENC, null, ch.getGdriveFileId(), ch.getEncryptedName(), ch.getKeyId(), null
-                    ));
+                    storageProviderRegistry.getProvider(StorageType.GDRIVE_ENC).delete(location);
                 } catch (Exception ignored) {
                     // Best-effort remote cleanup
                 }
             }
-            pageThumbnails.deleteChapterPreviews(ch.getId(), deleteRemote);
-            cacheResolver.deleteCoverFiles(ch.getId(), deleteRemote);
+            for (Long chapterId : chapterIds) {
+                pageThumbnails.deleteChapterPreviews(chapterId, false);
+            }
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    externalCleanup.run();
+                }
+            });
+        } else {
+            externalCleanup.run();
         }
-        seriesRepository.delete(series);
+
         return ResponseEntity.noContent().build();
     }
 

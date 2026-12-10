@@ -24,7 +24,6 @@
         <tink.version>1.16.0</tink.version>
         <guava.version>33.4.0-jre</guava.version>
         <zip4j.version>2.11.5</zip4j.version>
-        <commons-compress.version>1.27.1</commons-compress.version>
     </properties>
 
     <dependencies>
@@ -103,11 +102,6 @@
             <groupId>net.lingala.zip4j</groupId>
             <artifactId>zip4j</artifactId>
             <version>${zip4j.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-compress</artifactId>
-            <version>${commons-compress.version}</version>
         </dependency>
         <dependency>
             <groupId>com.drewnoakes</groupId>

@@ -19,6 +19,7 @@ import com.fnthero.manhwacloud.domain.ReadingProgressRepository;
 import com.fnthero.manhwacloud.domain.ReadingProgressRevisionRepository;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.storage.StorageLocation;
 import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
 import com.fnthero.manhwacloud.storage.StorageType;
@@ -32,6 +33,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -72,6 +74,7 @@ public class ChapterController {
     private final AppProperties appProperties;
     private final StorageProviderRegistry storageProviderRegistry;
     private final PageThumbnailService pageThumbnails;
+    private final ContentAccessService contentAccessService;
 
     public ChapterController(
             ChapterRepository chapterRepository,
@@ -84,7 +87,8 @@ public class ChapterController {
             ThumbnailGenerator thumbnailGenerator,
             AppProperties appProperties,
             StorageProviderRegistry storageProviderRegistry,
-            PageThumbnailService pageThumbnails
+            PageThumbnailService pageThumbnails,
+            ContentAccessService contentAccessService
     ) {
         this.chapterRepository = chapterRepository;
         this.chapterPageRepository = chapterPageRepository;
@@ -97,6 +101,7 @@ public class ChapterController {
         this.appProperties = appProperties;
         this.storageProviderRegistry = storageProviderRegistry;
         this.pageThumbnails = pageThumbnails;
+        this.contentAccessService = contentAccessService;
     }
 
     @GetMapping("/api/chapters/{id}")
@@ -104,6 +109,7 @@ public class ChapterController {
     public ApiDtos.ChapterDto getChapter(@PathVariable long id, Authentication authentication) {
         ChapterEntity chapter = chapterRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
+        contentAccessService.assertCanAccessChapter(authentication, chapter);
         long userId = resolveUserId(authentication);
         ApiDtos.ReadingProgressDto progressDto = (userId > 0)
                 ? progressRepository.findById(new ReadingProgressId(userId, id))
@@ -119,6 +125,7 @@ public class ChapterController {
             @RequestBody PinRequest request,
             Authentication authentication
     ) {
+        requireAdmin(authentication);
         if (!chapterRepository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id);
         }
@@ -132,7 +139,8 @@ public class ChapterController {
                     : null;
             return ApiDtos.ChapterDto.from(updated, progressDto);
         } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to update chapter pin: " + e.getMessage(), e);
+            log.error("Failed to update chapter pin for chapter {}", id, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "챕터 고정 상태를 변경하지 못했습니다.", e);
         }
     }
 
@@ -145,12 +153,7 @@ public class ChapterController {
             @RequestParam(defaultValue = "false") boolean deleteRemote,
             Authentication authentication
     ) {
-        if (!(authentication != null && authentication.getPrincipal() instanceof AuthenticatedUser user)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        }
-        if (!user.isAdmin()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator role required");
-        }
+        requireAdmin(authentication);
         ChapterEntity chapter = chapterRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
         if ("LOCAL".equalsIgnoreCase(chapter.getStorageType()) || chapter.isCached()) {
@@ -187,10 +190,8 @@ public class ChapterController {
     }
 
     @GetMapping("/api/chapters/{id}/pages")
-    public List<ApiDtos.ChapterPageDto> getChapterPages(@PathVariable long id) {
-        if (!chapterRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id);
-        }
+    public List<ApiDtos.ChapterPageDto> getChapterPages(@PathVariable long id, Authentication authentication) {
+        contentAccessService.requireAccessibleChapter(authentication, id);
         return chapterPageRepository.findByChapterIdOrderByPageNumberAsc(id).stream()
                 .map(ApiDtos.ChapterPageDto::from)
                 .toList();
@@ -200,10 +201,12 @@ public class ChapterController {
     public ResponseEntity<byte[]> streamChapterPage(
             @PathVariable long id,
             @PathVariable int pageNum,
-            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
+            Authentication authentication
     ) {
         ChapterEntity chapter = chapterRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
+        contentAccessService.assertCanAccessChapter(authentication, chapter);
         ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Page not found: " + pageNum));
 
@@ -226,11 +229,12 @@ public class ChapterController {
                 ArchiveReader reader = archiveReaderFactory.getReader(cachedArchivePath);
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 reader.extractEntry(cachedArchivePath, page.getEntryName(), baos);
-                byte[] image = baos.toByteArray();
-                storePageDimensions(page, image);
-                pageThumbnails.saveFromPage(page, image);
-                return image;
+                return baos.toByteArray();
             });
+
+            // Persist dimensions and page thumbnail after releasing the chapter ReadLock.
+            storePageDimensions(page, imageBytes);
+            pageThumbnails.saveFromPage(page, imageBytes);
 
             return ResponseEntity.ok()
                     .contentType(resolveImageMediaType(page.getEntryName()))
@@ -239,7 +243,8 @@ public class ChapterController {
                     .cacheControl(cacheControl)
                     .body(imageBytes);
         } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to extract page image: " + e.getMessage(), e);
+            log.error("Failed to extract page image for chapter {} page {}", id, pageNum, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "페이지 이미지를 불러오지 못했습니다.", e);
         }
     }
 
@@ -256,7 +261,12 @@ public class ChapterController {
     }
 
     @GetMapping("/api/chapters/{id}/pages/{pageNum}/thumbnail")
-    public ResponseEntity<byte[]> getPageThumbnail(@PathVariable long id, @PathVariable int pageNum) {
+    public ResponseEntity<byte[]> getPageThumbnail(
+            @PathVariable long id,
+            @PathVariable int pageNum,
+            Authentication authentication
+    ) {
+        contentAccessService.requireAccessibleChapter(authentication, id);
         ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Page not found: " + pageNum));
         try {
@@ -277,8 +287,10 @@ public class ChapterController {
     @RequestMapping(value = "/api/chapters/{id}/cover", method = {RequestMethod.POST, RequestMethod.PUT})
     public ResponseEntity<Void> updateChapterCover(
             @PathVariable long id,
-            @Valid @RequestBody CoverUpdateRequest request
+            @Valid @RequestBody CoverUpdateRequest request,
+            Authentication authentication
     ) {
+        requireAdmin(authentication);
         ChapterEntity chapter = chapterRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
         ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, request.pageNumber())
@@ -304,7 +316,8 @@ public class ChapterController {
 
             return ResponseEntity.noContent().build();
         } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to update cover: " + e.getMessage(), e);
+            log.error("Failed to update cover for chapter {}", id, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "챕터 표지를 업데이트하지 못했습니다.", e);
         }
     }
 
@@ -318,6 +331,7 @@ public class ChapterController {
         AuthenticatedUser user = requireUser(authentication);
         ChapterEntity chapter = chapterRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
+        contentAccessService.assertCanAccessChapter(authentication, chapter);
 
         if (request.expectedRevision() != null
                 && request.expectedRevision() != readingProgressRevisions.get(user.userId(), id)) {
@@ -353,46 +367,49 @@ public class ChapterController {
     }
 
     @PostMapping("/api/chapters/{id}/prefetch")
-    public ResponseEntity<Void> prefetchChapter(@PathVariable long id) {
-        if (!chapterRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id);
-        }
+    public ResponseEntity<Void> prefetchChapter(@PathVariable long id, Authentication authentication) {
+        contentAccessService.requireAccessibleChapter(authentication, id);
         cacheResolver.prefetchChapterAsync(id);
         return ResponseEntity.accepted().build();
     }
 
     @GetMapping("/api/chapters/{id}/download-status")
-    public ChapterDownloadTracker.DownloadStatusDto getDownloadStatus(@PathVariable long id) {
-        if (!chapterRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id);
-        }
+    public ChapterDownloadTracker.DownloadStatusDto getDownloadStatus(@PathVariable long id, Authentication authentication) {
+        contentAccessService.requireAccessibleChapter(authentication, id);
         return cacheResolver.getDownloadStatus(id);
     }
 
     @GetMapping("/api/thumbnails/{segment1}/{segment2}")
     public ResponseEntity<byte[]> getThumbnail(
             @PathVariable String segment1,
-            @PathVariable String segment2
+            @PathVariable String segment2,
+            Authentication authentication
     ) {
         Path thumbnailsRoot = appProperties.thumbnailsDir().toAbsolutePath().normalize();
         Path resolvedFile;
 
         if (isNumeric(segment1) && isNumeric(segment2)) {
+            long seriesId = Long.parseLong(segment1);
             long chapterId = Long.parseLong(segment2);
-            String coverPath = chapterRepository.findById(chapterId)
+            Optional<ChapterEntity> chapterOpt = chapterRepository.findById(chapterId);
+            if (chapterOpt.isPresent()) {
+                contentAccessService.assertCanAccessChapter(authentication, chapterOpt.get());
+            } else {
+                seriesRepository.findById(seriesId)
+                        .ifPresent(series -> contentAccessService.assertCanAccessSeries(authentication, series));
+            }
+            String coverPath = chapterOpt
                     .map(ChapterEntity::getCoverPath)
                     .filter(p -> p != null && !p.isBlank())
-                    .orElseGet(() -> {
-                        long seriesId = Long.parseLong(segment1);
-                        return seriesRepository.findById(seriesId)
-                                .map(s -> s.getCoverPath())
-                                .orElse(null);
-                    });
+                    .orElseGet(() -> seriesRepository.findById(seriesId)
+                            .map(s -> s.getCoverPath())
+                            .orElse(null));
             if (coverPath == null || coverPath.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Thumbnail not found");
             }
             resolvedFile = thumbnailsRoot.resolve(coverPath).normalize();
         } else {
+            contentAccessService.assertCanAccessThumbnailPath(authentication, segment1, segment1 + "/" + segment2);
             resolvedFile = thumbnailsRoot.resolve(segment1).resolve(segment2).normalize();
         }
 
@@ -455,6 +472,13 @@ public class ChapterController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         return user;
+    }
+
+    private static void requireAdmin(Authentication authentication) {
+        AuthenticatedUser user = requireUser(authentication);
+        if (!user.isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator role required");
+        }
     }
 
     public record CoverUpdateRequest(

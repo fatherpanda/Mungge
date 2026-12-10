@@ -14,6 +14,7 @@ public final class ArchiveLimits {
 
     public static final int MAX_PAGES = 2_000;
     public static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 2L * 1024 * 1024 * 1024; // 2GB
+    public static final long MAX_SINGLE_PAGE_BYTES = 50L * 1024 * 1024; // 50MB
     public static final long MAX_COMIC_INFO_BYTES = 1024 * 1024; // 1MB
     public static final long CLI_TIMEOUT_SECONDS = 60L;
 

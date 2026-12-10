@@ -9,6 +9,7 @@ import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.metadata.SeriesTagService;
 import com.fnthero.manhwacloud.reader.ReaderSettingsResolver;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,6 +34,7 @@ public class DashboardController {
     private final ReadingProgressBatchService batchService;
     private final SeriesTagService seriesTagService;
     private final SmartFilterService smartFilterService;
+    private final ContentAccessService contentAccessService;
 
     public DashboardController(
             ReadingProgressRepository progressRepository,
@@ -41,7 +43,8 @@ public class DashboardController {
             ReaderSettingsResolver readerSettingsResolver,
             ReadingProgressBatchService batchService,
             SeriesTagService seriesTagService,
-            SmartFilterService smartFilterService
+            SmartFilterService smartFilterService,
+            ContentAccessService contentAccessService
     ) {
         this.progressRepository = progressRepository;
         this.chapterRepository = chapterRepository;
@@ -50,6 +53,7 @@ public class DashboardController {
         this.batchService = batchService;
         this.seriesTagService = seriesTagService;
         this.smartFilterService = smartFilterService;
+        this.contentAccessService = contentAccessService;
     }
 
     @GetMapping
@@ -74,7 +78,10 @@ public class DashboardController {
             }
         }
 
-        List<SeriesEntity> allSeries = seriesRepository.findAll();
+        ContentAccessService.AccessContext access = contentAccessService.resolveContext(authentication);
+        List<SeriesEntity> allSeries = seriesRepository.findAll().stream()
+                .filter(access::canAccessSeries)
+                .toList();
         Map<Long, SeriesEntity> seriesById = new HashMap<>();
         for (SeriesEntity s : allSeries) {
             seriesById.put(s.getId(), s);

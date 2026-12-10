@@ -3,16 +3,21 @@ package com.fnthero.manhwacloud.archive;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,6 +32,8 @@ public class ThumbnailGenerator {
     private static final int PAGE_PREVIEW_HEIGHT = 240;
     private static final int CWEBP_QUALITY = 80;
     private static final long CWEBP_TIMEOUT_SECONDS = 30L;
+    private static final int MAX_CLI_OUTPUT_BYTES = 64 * 1024;
+    static final long MAX_IMAGE_PIXELS = 25_000_000L;
 
     private final String cwebpBinary;
     private final boolean cwebpAvailable;
@@ -125,13 +132,36 @@ public class ThumbnailGenerator {
 
     private static void runImageCommand(ProcessBuilder command, String name) throws IOException {
         Process process = command.redirectErrorStream(true).start();
+        ByteArrayOutputStream outputBuffer = new ByteArrayOutputStream();
+        Thread drainThread = Thread.ofVirtual().name("manhwa-" + name + "-drain").start(() -> {
+            try (InputStream in = process.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int read;
+                while ((read = in.read(buf)) != -1) {
+                    synchronized (outputBuffer) {
+                        int remaining = MAX_CLI_OUTPUT_BYTES - outputBuffer.size();
+                        if (remaining > 0) {
+                            outputBuffer.write(buf, 0, Math.min(read, remaining));
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+                // Process destroyed or stream closed
+            }
+        });
         try {
             boolean finished = process.waitFor(CWEBP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!finished) {
+                process.destroyForcibly();
+                joinDrainThread(drainThread);
                 throw new IOException(name + " timed out after " + CWEBP_TIMEOUT_SECONDS + "s");
             }
+            joinDrainThread(drainThread);
             if (process.exitValue() != 0) {
-                String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                String output;
+                synchronized (outputBuffer) {
+                    output = outputBuffer.toString(StandardCharsets.UTF_8);
+                }
                 throw new IOException(name + " failed with exit code " + process.exitValue() + ": " + output.trim());
             }
         } catch (InterruptedException e) {
@@ -144,7 +174,44 @@ public class ThumbnailGenerator {
         }
     }
 
+    private static void joinDrainThread(Thread drainThread) {
+        try {
+            drainThread.join(2_000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void validateImageDimensions(Path sourceImage) throws IOException {
+        try (ImageInputStream iis = ImageIO.createImageInputStream(sourceImage.toFile())) {
+            if (iis == null) {
+                throw new IOException("Unable to decode image for thumbnail generation: " + sourceImage);
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                throw new IOException("Unable to decode image for thumbnail generation: " + sourceImage);
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0) {
+                    throw new IOException("Invalid image dimensions (" + width + "x" + height + "): " + sourceImage);
+                }
+                long pixels = (long) width * (long) height;
+                if (pixels > MAX_IMAGE_PIXELS) {
+                    throw new IOException("Image exceeds maximum allowed pixel count ("
+                            + width + "x" + height + " = " + pixels + " > " + MAX_IMAGE_PIXELS + "): " + sourceImage);
+                }
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
     private static void generateWithImageIoJpeg(Path sourceImage, Path tempOutput, int maxHeight) throws IOException {
+        validateImageDimensions(sourceImage);
         BufferedImage original = ImageIO.read(sourceImage.toFile());
         if (original == null) {
             throw new IOException("Unable to decode image for thumbnail generation: " + sourceImage);
@@ -177,7 +244,10 @@ public class ThumbnailGenerator {
 
     private static boolean detectCwebp(String binary) {
         try {
-            Process p = new ProcessBuilder(binary, "-version").redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(binary, "-version")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
             boolean finished = p.waitFor(5, TimeUnit.SECONDS);
             if (!finished) {
                 p.destroyForcibly();
