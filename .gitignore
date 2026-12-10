@@ -3,6 +3,13 @@
 .env.local
 .env.*.local
 
+# Local project instructions and working notes
+/AGENTS.md
+/AGENTS.ko.md
+/.superpowers/
+/doc/
+/docs/superpowers/
+
 # Runtime Data & SQLite
 data/
 *.db

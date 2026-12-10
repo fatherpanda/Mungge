@@ -3,7 +3,6 @@
    - Dark-first, high-contrast, reading-focused design system
    - Compatible with Tailwind CSS v3/v4 arbitrary var() utilities
    - No decorative gradients, no neon accents; manga covers & pages take focus
-   - SSOT: doc/design/tokens.css
    ========================================================================== */
 
 :root {
