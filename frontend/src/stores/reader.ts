@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { isAxiosError } from 'axios'
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -122,7 +123,7 @@ export const useReaderStore = defineStore('reader', () => {
       if (load !== chapterLoad) return
       currentChapter.value = null
       pages.value = []
-      errorMessage.value = '챕터 정보를 불러오지 못했습니다.'
+      errorMessage.value = t('reader.chapterLoadFailed')
     } finally {
       if (load === chapterLoad) loading.value = false
     }

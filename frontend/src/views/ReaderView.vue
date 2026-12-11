@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
+import { localizeServerMessage } from '@/utils/error'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReaderSettingsPopup from '@/components/ReaderSettingsPopup.vue'
@@ -227,15 +229,15 @@ async function handleToggleBookmark(): Promise<void> {
       await deleteBookmark(existing.id)
       if (targetId !== chapterId.value) return
       chapterBookmarks.value = chapterBookmarks.value.filter((b) => b.id !== existing.id)
-      showToast(`${page}페이지 북마크를 해제했습니다.`)
+      showToast(t('reader.removedTheBookmarkFromPage', { page }))
     } else {
       const created = await upsertBookmark(targetId, page)
       if (targetId !== chapterId.value) return
       chapterBookmarks.value = [...chapterBookmarks.value, created]
-      showToast(`${page}페이지를 북마크했습니다.`)
+      showToast(t('reader.bookmarkedPage', { page }))
     }
   } catch {
-    showToast('북마크 처리에 실패했습니다.')
+    showToast(t('reader.couldNotUpdateTheBookmark'))
   }
 }
 
@@ -333,7 +335,7 @@ const {
   seriesId,
   chapterId,
   onSaved: (_key, scope) => {
-    const label = scope === 'CHAPTER' ? '이 권에만 저장됨' : '시리즈 설정 저장됨'
+    const label = scope === 'CHAPTER' ? t('reader.savedForThisVolume') : t('reader.seriesSettingsSaved')
     showToast(label)
   },
   onError: (msg) => showToast(msg),
@@ -365,13 +367,13 @@ const {
       if (readerStore.nextChapter) {
         void moveToChapter(readerStore.nextChapter)
       } else {
-        showToast('마지막 권의 마지막 페이지입니다.')
+        showToast(t('reader.thisIsTheLastPageOfTheFinal'))
       }
     } else if (boundary === 'prev-chapter') {
       if (readerStore.prevChapter) {
         void moveToChapter(readerStore.prevChapter)
       } else {
-        showToast('첫 번째 페이지입니다.')
+        showToast(t('reader.thisIsTheFirstPage'))
       }
     }
   },
@@ -413,7 +415,7 @@ useReaderPreload({
         onSettled: (res) => {
           if (res.status === 'READY') {
             prefetchLineVisible.value = true
-            showToast(`다음 권(${next.title}) 사전 캐싱 완료`)
+            showToast(t('reader.nextVolumePrefetched', { title: next.title }))
             hidePrefetchLineAfterDelay()
           } else {
             prefetchLineVisible.value = false
@@ -639,7 +641,7 @@ function sizeWebtoonImage(event: Event, chapter: number, page: number): void {
 
 const readerTitle = computed(() => {
   const sTitle = readerStore.currentSeries?.title
-  const cTitle = readerStore.currentChapter?.title ?? `챕터 #${chapterId.value ?? ''}`
+  const cTitle = readerStore.currentChapter?.title ?? t('reader.chapterNumber', { chapterId: chapterId.value ?? '' })
   return sTitle ? `${sTitle} — ${cTitle}` : cTitle
 })
 
@@ -745,9 +747,9 @@ async function reloadLatestProgress(): Promise<void> {
 async function handleSetCover(): Promise<void> {
   try {
     await readerStore.setCurrentPageAsCover()
-    showToast(`${readerStore.currentPage}페이지를 표지로 지정했습니다.`)
+    showToast(t('reader.setPageAsTheCover', { currentPage: readerStore.currentPage }))
   } catch {
-    showToast('표지 지정에 실패했습니다.')
+    showToast(t('reader.couldNotSetTheCover'))
   }
 }
 
@@ -960,7 +962,7 @@ async function waitUntilChapterReady(targetId: number, signal: AbortSignal): Pro
       totalBytes: readerStore.currentChapter?.id === targetId ? (readerStore.currentChapter.fileSize ?? 0) : 0,
       percent: 0,
       bytesPerSecond: 0,
-      message: '다운로드를 시작합니다...',
+      message: t('reader.startingDownload'),
     })
     try {
       await prefetchChapter(targetId)
@@ -984,7 +986,7 @@ async function waitUntilChapterReady(targetId: number, signal: AbortSignal): Pro
       immediate: true,
       onSettled: (res) => {
         if (res.status === 'FAILED') {
-          showToast(res.message || '다운로드/복호화에 실패했습니다.')
+          showToast(localizeServerMessage(res.message, t('reader.couldNotDownloadOrDecryptTheChapter')))
         }
         finish()
       },
@@ -1095,7 +1097,7 @@ async function ensureWebtoonChapterDownloadOverlay(targetId: number): Promise<vo
       totalBytes: targetChapter?.fileSize ?? 0,
       percent: 0,
       bytesPerSecond: 0,
-      message: '다운로드를 시작합니다...',
+      message: t('reader.startingDownload'),
     })
     try {
       await prefetchChapter(targetId)
@@ -1112,7 +1114,7 @@ async function ensureWebtoonChapterDownloadOverlay(targetId: number): Promise<vo
       if (seq !== webtoonDownloadRequestSeq) return
       webtoonDownloadOverlayVisible.value = false
       if (res.status === 'FAILED') {
-        showToast(res.message || '다운로드/복호화에 실패했습니다.')
+        showToast(localizeServerMessage(res.message, t('reader.couldNotDownloadOrDecryptTheChapter')))
       }
     },
   })
@@ -1281,8 +1283,8 @@ onUnmounted(() => {
       <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
         <button
           type="button"
-          title="나가기"
-          aria-label="나가기"
+          :title="t('reader.exitReader')"
+          :aria-label="t('reader.exitReader')"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center shrink-0"
           @click="handleExitReader"
         >
@@ -1308,8 +1310,8 @@ onUnmounted(() => {
         <button
           type="button"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center"
-          :title="`보기 설정 (${settingSummaryBadge})`"
-          aria-label="보기 설정"
+          :title="t('reader.displaySettingsSummary', { settingSummaryBadge })"
+          :aria-label="t('reader.displaySettings')"
           @click="readerStore.settingsPopupOpen = true"
         >
           <AppIcon name="sliders" :size="15" />
@@ -1318,8 +1320,8 @@ onUnmounted(() => {
           type="button"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center"
           :class="currentPageBookmark ? 'text-[var(--warning-foreground)]' : ''"
-          :title="currentPageBookmark ? '북마크 해제' : '현재 페이지 북마크'"
-          :aria-label="currentPageBookmark ? '북마크 해제' : '현재 페이지 북마크'"
+          :title="currentPageBookmark ? t('reader.removeBookmark') : t('reader.bookmarkCurrentPage')"
+          :aria-label="currentPageBookmark ? t('reader.removeBookmark') : t('reader.bookmarkCurrentPage')"
           @click="handleToggleBookmark"
         >
           <AppIcon :name="currentPageBookmark ? 'bookmark-filled' : 'bookmark'" :size="15" />
@@ -1327,8 +1329,8 @@ onUnmounted(() => {
         <button
           type="button"
           class="hidden sm:inline-flex w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] items-center justify-center"
-          title="현재 페이지를 표지로 지정"
-          aria-label="표지 지정"
+          :title="t('reader.useThisPageAsTheCover')"
+          :aria-label="t('reader.setCover')"
           @click="handleSetCover"
         >
           <AppIcon name="image" :size="15" />
@@ -1336,8 +1338,8 @@ onUnmounted(() => {
         <button
           type="button"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center"
-          title="권 / 챕터 목록"
-          aria-label="권 / 챕터 목록"
+          :title="t('chapterDrawer.chapterList')"
+          :aria-label="t('chapterDrawer.chapterList')"
           @click="readerStore.chapterDrawerOpen = !readerStore.chapterDrawerOpen"
         >
           <AppIcon name="book-open" :size="15" />
@@ -1363,7 +1365,7 @@ onUnmounted(() => {
           class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] text-[var(--primary-foreground)]"
           @click="initializeChapter()"
         >
-          다시 시도
+          {{ t('common.retry') }}
         </button>
       </div>
 
@@ -1404,7 +1406,7 @@ onUnmounted(() => {
                 :data-webtoon-chapter="chapter.id"
                 :data-webtoon-page="page"
                 :src="getWebtoonImageSrc(chapter.id, page)"
-                :alt="`${page}페이지`"
+                :alt="t('thumbnails.pageLabel', { page })"
                 :width="webtoonImageSizes.get(`${chapter.id}-${page}`)?.width"
                 :height="webtoonImageSizes.get(`${chapter.id}-${page}`)?.height"
                 decoding="async"
@@ -1425,13 +1427,13 @@ onUnmounted(() => {
                 <div
                   class="flex flex-col items-center gap-2.5 px-5 py-4 rounded-[var(--radius-md)] bg-[var(--reader-popup-bg)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-md)] text-[var(--text-xs)] text-center"
                 >
-                  <span class="text-[var(--reader-text)] font-medium">{{ page }}페이지 이미지 로드 실패</span>
+                  <span class="text-[var(--reader-text)] font-medium">{{ t('reader.pageLoadFailed', { page }) }}</span>
                   <button
                     type="button"
                     class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium transition-colors"
                     @click.stop="retryWebtoonImage(chapter.id, page)"
                   >
-                    다시 불러오기
+                    {{ t('reader.reload') }}
                   </button>
                 </div>
               </div>
@@ -1453,7 +1455,7 @@ onUnmounted(() => {
         <button
           type="button"
           tabindex="-1"
-          aria-label="왼쪽 이동"
+          :aria-label="t('reader.moveLeft')"
           class="absolute left-0 top-0 bottom-0 w-1/4 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
           style="outline: none"
           @click="handlePagedStageClick('left')"
@@ -1462,7 +1464,7 @@ onUnmounted(() => {
         <button
           type="button"
           tabindex="-1"
-          aria-label="툴바 토글"
+          :aria-label="t('reader.toggleToolbar')"
           class="absolute left-1/4 right-1/4 top-0 bottom-0 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
           style="outline: none"
           @click="handlePagedStageClick('center')"
@@ -1471,7 +1473,7 @@ onUnmounted(() => {
         <button
           type="button"
           tabindex="-1"
-          aria-label="오른쪽 이동"
+          :aria-label="t('reader.moveRight')"
           class="absolute right-0 top-0 bottom-0 w-1/4 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
           style="outline: none"
           @click="handlePagedStageClick('right')"
@@ -1490,7 +1492,7 @@ onUnmounted(() => {
             class="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] text-[var(--reader-text)] font-medium transition-colors"
             @click.stop="resetZoom"
           >
-            1× 초기화
+            {{ t('reader.resetZoomTo1') }}
           </button>
         </div>
 
@@ -1499,7 +1501,7 @@ onUnmounted(() => {
           class="absolute inset-0 z-0 flex items-center justify-center pointer-events-none"
         >
           <div class="px-3 py-1.5 rounded-[var(--radius-md)] bg-black/60 text-[var(--text-xs)] text-[var(--reader-text-muted)]">
-            이미지 불러오는 중...
+            {{ t('reader.loadingImage') }}
           </div>
         </div>
 
@@ -1514,14 +1516,14 @@ onUnmounted(() => {
             @click.stop
           >
             <span class="text-[var(--reader-text)] font-medium">
-              {{ orderedVisiblePages.length > 1 ? `${pageNum}페이지 이미지 로드 실패` : '이미지 로드 실패' }}
+              {{ orderedVisiblePages.length > 1 ? t('reader.pageNumberLoadFailed', { pageNum }) : t('reader.couldNotLoadTheImage') }}
             </span>
             <button
               type="button"
               class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium transition-colors"
               @click.stop="retryPageImage(pageNum)"
             >
-              다시 불러오기
+              {{ t('reader.reload') }}
             </button>
           </div>
         </div>
@@ -1537,7 +1539,7 @@ onUnmounted(() => {
             v-show="!failedPages.has(pageNum)"
             :key="`${chapterId}-${pageNum}-${pageRetryCounts[pageNum] ?? 0}`"
             :src="getPagedImageSrc(pageNum)"
-            :alt="`${pageNum}페이지`"
+            :alt="t('reader.pageNumber', { pageNum })"
             decoding="async"
             class="max-h-dvh object-contain select-none transition-opacity duration-150"
             :class="[
@@ -1571,23 +1573,23 @@ onUnmounted(() => {
       <div
         v-if="resumePrompt"
         role="dialog"
-        aria-label="읽기 기록 확인"
+        :aria-label="t('reader.reviewReadingProgress')"
         class="fixed bottom-28 left-1/2 -translate-x-1/2 z-[var(--z-toast)] w-[min(92vw,340px)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-md)] text-[var(--text-xs)]"
       >
         <div class="p-3.5 space-y-2.5">
           <div class="flex items-start justify-between gap-2">
             <div>
               <div class="font-semibold text-[var(--reader-text)]">
-                이전 읽기 기록이 있습니다
+                {{ t('reader.youHaveSavedReadingProgress') }}
               </div>
               <div class="text-[var(--text-2xs)] text-[var(--reader-text-muted)] mt-0.5 tabular-nums">
-                저장된 위치: {{ resumePrompt.savedPage }} / {{ resumePrompt.totalPages }}p
+                {{ t('reader.resumePosition', { savedPage: resumePrompt.savedPage, totalPages: resumePrompt.totalPages }) }}
               </div>
             </div>
             <button
               type="button"
-              title="닫기"
-              aria-label="닫기"
+              :title="t('common.close')"
+              :aria-label="t('common.close')"
               class="text-[var(--reader-text-muted)] hover:text-[var(--reader-text)] p-1 rounded-[var(--radius-sm)]"
               @click="continueFromSaved"
             >
@@ -1601,14 +1603,14 @@ onUnmounted(() => {
               class="flex-1 py-1.5 px-2.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium transition-colors"
               @click="startFromBeginning"
             >
-              처음부터 읽기 (1p)
+              {{ t('reader.readFromStart') }}
             </button>
             <button
               type="button"
               class="flex-1 py-1.5 px-2.5 rounded-[var(--radius-sm)] border border-[var(--reader-chrome-border)] bg-[var(--reader-control-bg)] hover:bg-white/10 text-[var(--reader-text)] font-medium transition-colors tabular-nums"
               @click="continueFromSaved"
             >
-              이어서 읽기 ({{ resumePrompt.savedPage }}p)
+              {{ t('reader.readFromSaved', { savedPage: resumePrompt.savedPage }) }}
             </button>
           </div>
         </div>
@@ -1627,13 +1629,13 @@ onUnmounted(() => {
         role="status"
         class="absolute top-[var(--reader-topbar-height)] inset-x-0 z-10 flex flex-wrap items-center justify-center gap-2 border-b border-[var(--reader-popup-border)] bg-[var(--reader-popup-bg)] px-3 py-2 text-[var(--text-xs)]"
       >
-        <span>다른 기기나 탭에서 읽기 위치가 바뀌었습니다.</span>
+        <span>{{ t('reader.yourReadingPositionChangedOnAnotherDeviceOr') }}</span>
         <button
           type="button"
           class="rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] px-2.5 py-1 font-semibold"
           @click="reloadLatestProgress"
         >
-          최신 위치 불러오기
+          {{ t('reader.loadLatestPosition') }}
         </button>
       </div>
 
@@ -1661,10 +1663,10 @@ onUnmounted(() => {
         v-if="readerStore.chromeVisible && readerStore.totalPages > 0"
         ref="thumbnailToggle"
         type="button"
-        :aria-label="thumbnailStripOpen ? '페이지 썸네일 닫기' : '페이지 썸네일 펼치기'"
+        :aria-label="thumbnailStripOpen ? t('reader.hidePageThumbnails') : t('reader.showPageThumbnails')"
         :aria-expanded="thumbnailStripOpen"
         :aria-controls="thumbnailStripOpen ? 'reader-thumbnail-strip' : undefined"
-        :title="thumbnailStripOpen ? '페이지 썸네일 닫기' : '페이지 썸네일 펼치기'"
+        :title="thumbnailStripOpen ? t('reader.hidePageThumbnails') : t('reader.showPageThumbnails')"
         class="thumbnail-toggle absolute -top-px left-1/2 z-10 flex h-9 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
         @focus="clearChromeAutoHideTimer"
         @blur="scheduleChromeAutoHide"
@@ -1693,8 +1695,8 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="!readerStore.prevChapter"
-          title="이전 권"
-          aria-label="이전 권"
+          :title="t('reader.previousVolume')"
+          :aria-label="t('reader.previousVolume')"
           class="hidden sm:inline-flex w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] items-center justify-center disabled:opacity-40 shrink-0"
           @click="readerStore.prevChapter && moveToChapter(readerStore.prevChapter)"
         >
@@ -1702,8 +1704,8 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          title="이전 페이지"
-          aria-label="이전 페이지"
+          :title="t('reader.previousPage')"
+          :aria-label="t('reader.previousPage')"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center shrink-0"
           @click="stepPage(-1)"
         >
@@ -1717,7 +1719,7 @@ onUnmounted(() => {
             :max="Math.max(1, readerStore.totalPages)"
             :value="sliderPage"
             :disabled="readerStore.totalPages < 1"
-            aria-label="페이지 이동 슬라이더"
+            :aria-label="t('reader.pageNavigationSlider')"
             class="w-full accent-[var(--primary)] cursor-pointer"
             @blur="sliderDraft = null"
             @pointercancel="sliderDraft = null"
@@ -1732,8 +1734,8 @@ onUnmounted(() => {
 
         <button
           type="button"
-          title="다음 페이지"
-          aria-label="다음 페이지"
+          :title="t('reader.nextPage')"
+          :aria-label="t('reader.nextPage')"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center shrink-0"
           @click="stepPage(1)"
         >
@@ -1742,8 +1744,8 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="!readerStore.nextChapter"
-          title="다음 권"
-          aria-label="다음 권"
+          :title="t('reader.nextVolume')"
+          :aria-label="t('reader.nextVolume')"
           class="hidden sm:inline-flex w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] items-center justify-center disabled:opacity-40 shrink-0"
           @click="readerStore.nextChapter && moveToChapter(readerStore.nextChapter)"
         >

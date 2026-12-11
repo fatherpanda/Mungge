@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { isAxiosError } from 'axios'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -118,7 +119,7 @@ async function loadAll(): Promise<void> {
     wantToReadList.value = want
     bookmarks.value = bms
   } catch (err) {
-    errorFeedback.value = extractApiErrorMessage(err, '컬렉션 및 읽기 목록을 불러오지 못했습니다.')
+    errorFeedback.value = extractApiErrorMessage(err, t('collections.couldNotLoadCollectionsAndReadingLists'))
   } finally {
     loading.value = false
   }
@@ -132,29 +133,29 @@ async function handleCreateCollection(): Promise<void> {
     const created = await createCollection(name)
     collections.value = [...collections.value, created]
     newCollectionName.value = ''
-    feedback.value = `"${created.name}" 컬렉션이 생성되었습니다.`
+    feedback.value = t('collections.collectionWasCreated', { name: created.name })
   } catch (err) {
     if (isAxiosError(err) && err.response?.status === 409) {
-      errorFeedback.value = '동일한 이름의 컬렉션이 이미 존재합니다.'
+      errorFeedback.value = t('collections.aCollectionWithThatNameAlreadyExists')
     } else {
-      errorFeedback.value = '컬렉션 생성에 실패했습니다.'
+      errorFeedback.value = t('collections.couldNotCreateTheCollection')
     }
   }
 }
 
 function requestDeleteCollection(col: CollectionItem): void {
   pendingConfirm.value = {
-    title: '컬렉션 삭제',
-    message: `"${col.name}" 컬렉션을 삭제하시겠습니까?`,
-    confirmLabel: '삭제',
+    title: t('collections.deleteCollection'),
+    message: t('collections.deleteTheCollection', { name: col.name }),
+    confirmLabel: t('common.delete'),
     onConfirm: async () => {
       clearNotices()
       try {
         await deleteCollection(col.id)
         collections.value = collections.value.filter((c) => c.id !== col.id)
-        feedback.value = `"${col.name}" 컬렉션이 삭제되었습니다.`
+        feedback.value = t('collections.collectionWasDeleted', { name: col.name })
       } catch {
-        errorFeedback.value = '컬렉션 삭제에 실패했습니다.'
+        errorFeedback.value = t('collections.couldNotDeleteTheCollection')
       }
     },
   }
@@ -162,17 +163,17 @@ function requestDeleteCollection(col: CollectionItem): void {
 
 function requestDeleteReadingList(list: ReadingListSummary): void {
   pendingConfirm.value = {
-    title: '리딩 리스트 삭제',
-    message: `"${list.name}" 리딩 리스트를 삭제하시겠습니까?`,
-    confirmLabel: '삭제',
+    title: t('collections.deleteReadingList'),
+    message: t('collections.deleteTheReadingList', { name: list.name }),
+    confirmLabel: t('common.delete'),
     onConfirm: async () => {
       clearNotices()
       try {
         await deleteReadingList(list.id)
         readingLists.value = readingLists.value.filter((item) => item.id !== list.id)
-        feedback.value = `"${list.name}" 리딩 리스트가 삭제되었습니다.`
+        feedback.value = t('collections.readingListWasDeleted', { name: list.name })
       } catch {
-        errorFeedback.value = '리딩 리스트 삭제에 실패했습니다.'
+        errorFeedback.value = t('collections.couldNotDeleteTheReadingList')
       }
     },
   }
@@ -180,17 +181,17 @@ function requestDeleteReadingList(list: ReadingListSummary): void {
 
 function requestDeleteSmartFilter(filter: SmartFilterItem): void {
   pendingConfirm.value = {
-    title: '스마트 필터 삭제',
-    message: `"${filter.name}" 스마트 필터를 삭제하시겠습니까?`,
-    confirmLabel: '삭제',
+    title: t('collections.deleteSmartFilter'),
+    message: t('collections.deleteTheSmartFilter', { name: filter.name }),
+    confirmLabel: t('common.delete'),
     onConfirm: async () => {
       clearNotices()
       try {
         await deleteSmartFilter(filter.id)
         await libraryStore.fetchSmartFilters()
-        feedback.value = `"${filter.name}" 스마트 필터가 삭제되었습니다.`
+        feedback.value = t('collections.smartFilterWasDeleted', { name: filter.name })
       } catch {
-        errorFeedback.value = '스마트 필터 삭제에 실패했습니다.'
+        errorFeedback.value = t('collections.couldNotDeleteTheSmartFilter')
       }
     },
   }
@@ -202,7 +203,7 @@ async function handleDeleteBookmark(bm: PageBookmark): Promise<void> {
     await deleteBookmark(bm.id)
     bookmarks.value = bookmarks.value.filter((b) => b.id !== bm.id)
   } catch {
-    errorFeedback.value = '북마크 삭제에 실패했습니다.'
+    errorFeedback.value = t('collections.couldNotDeleteTheBookmark')
   }
 }
 
@@ -222,7 +223,7 @@ onMounted(() => {
 <template>
   <section class="space-y-5 text-[var(--text-xs)]">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h1 class="text-[var(--text-base)] font-semibold">컬렉션 · 읽기 목록</h1>
+      <h1 class="text-[var(--text-base)] font-semibold">{{ t('collections.collectionsAndReadingLists') }}</h1>
     </div>
 
     <!-- 5-Tab Bar -->
@@ -242,7 +243,7 @@ onMounted(() => {
         "
         @click="setActiveTab('collections')"
       >
-        컬렉션 (<span class="tabular-nums">{{ collections.length }}</span>)
+        {{ t('collections.collectionsCount', { count: collections.length }) }}
       </button>
       <button
         type="button"
@@ -256,7 +257,7 @@ onMounted(() => {
         "
         @click="setActiveTab('readingLists')"
       >
-        리딩 리스트 (<span class="tabular-nums">{{ readingLists.length }}</span>)
+        {{ t('collections.readingListsCount', { count: readingLists.length }) }}
       </button>
       <button
         type="button"
@@ -270,7 +271,7 @@ onMounted(() => {
         "
         @click="setActiveTab('smartFilters')"
       >
-        스마트 필터 (<span class="tabular-nums">{{ smartFilters.length }}</span>)
+        {{ t('collections.smartFiltersCount', { count: smartFilters.length }) }}
       </button>
       <button
         type="button"
@@ -284,7 +285,7 @@ onMounted(() => {
         "
         @click="setActiveTab('wantToRead')"
       >
-        읽고 싶어요 (<span class="tabular-nums">{{ wantToReadList.length }}</span>)
+        {{ t('collections.wantToReadCount', { count: wantToReadList.length }) }}
       </button>
       <button
         type="button"
@@ -298,7 +299,7 @@ onMounted(() => {
         "
         @click="setActiveTab('bookmarks')"
       >
-        북마크 (<span class="tabular-nums">{{ bookmarks.length }}</span>)
+        {{ t('collections.bookmarksCount', { count: bookmarks.length }) }}
       </button>
     </div>
 
@@ -315,8 +316,8 @@ onMounted(() => {
       <button
         type="button"
         class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
-        title="닫기"
-        aria-label="닫기"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="feedback = null"
       >
         <AppIcon name="close" :size="14" />
@@ -336,8 +337,8 @@ onMounted(() => {
       <button
         type="button"
         class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
-        title="닫기"
-        aria-label="닫기"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="errorFeedback = null"
       >
         <AppIcon name="close" :size="14" />
@@ -350,15 +351,15 @@ onMounted(() => {
         <input
           v-model="newCollectionName"
           type="text"
-          aria-label="새 컬렉션 이름"
-          placeholder="새 컬렉션 이름..."
+          :aria-label="t('collections.newCollectionName')"
+          :placeholder="t('collections.newCollectionNameEllipsis')"
           class="flex-1 h-9 sm:h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
         />
         <button
           type="submit"
           class="w-9 h-9 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center shrink-0"
-          title="생성"
-          aria-label="생성"
+          :title="t('common.create')"
+          :aria-label="t('common.create')"
         >
           <AppIcon name="plus" :size="15" />
         </button>
@@ -373,14 +374,14 @@ onMounted(() => {
           <div class="font-semibold text-[var(--text-sm)]">
             {{ col.name }}
             <span class="ml-1.5 text-[var(--text-2xs)] font-normal text-[var(--muted-foreground)] tabular-nums">
-              ({{ col.seriesCount }}개 작품)
+              {{ t('collections.seriesCount', { seriesCount: col.seriesCount }, col.seriesCount) }}
             </span>
           </div>
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
-            title="컬렉션 삭제"
-            aria-label="컬렉션 삭제"
+            :title="t('collections.deleteCollection')"
+            :aria-label="t('collections.deleteCollection')"
             @click="requestDeleteCollection(col)"
           >
             <AppIcon name="trash" :size="14" />
@@ -399,7 +400,7 @@ onMounted(() => {
           />
         </div>
         <div v-else class="text-[var(--muted-foreground)] py-2">
-          추가된 작품이 없습니다.
+          {{ t('collections.noTitlesAddedYet') }}
         </div>
       </div>
 
@@ -407,7 +408,7 @@ onMounted(() => {
         v-if="!loading && collections.length === 0"
         class="p-8 text-center rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]"
       >
-        생성된 컬렉션이 없습니다.
+        {{ t('collections.noCollectionsYet') }}
       </div>
     </div>
 
@@ -451,7 +452,7 @@ onMounted(() => {
       :open="pendingConfirm !== null"
       :title="pendingConfirm?.title ?? ''"
       :message="pendingConfirm?.message ?? ''"
-      :confirm-label="pendingConfirm?.confirmLabel ?? '확인'"
+      :confirm-label="pendingConfirm?.confirmLabel ?? t('common.confirm')"
       :danger="true"
       :loading="confirming"
       @confirm="handleConfirmAction"

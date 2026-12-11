@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { getChapterPageThumbnailUrl } from '@/api/library'
@@ -102,7 +103,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <section
     id="reader-thumbnail-strip"
-    aria-label="페이지 썸네일 목록"
+    :aria-label="t('thumbnails.pageThumbnails')"
     class="border-b border-[var(--reader-chrome-border)] bg-[var(--reader-popup-bg)] px-2 pt-4 pb-2 sm:px-4"
   >
     <div
@@ -123,7 +124,7 @@ onBeforeUnmount(() => observer?.disconnect())
           :key="page"
           type="button"
           :data-thumbnail-page="page"
-          :aria-label="`${page}페이지`"
+          :aria-label="t('thumbnails.pageLabel', { page })"
           :aria-current="page === currentPage ? 'page' : undefined"
           :tabindex="page === focusedPage ? 0 : -1"
           class="flex w-[72px] shrink-0 cursor-inherit flex-col items-center gap-1 rounded-[var(--radius-sm)] border px-1 py-1 font-mono-code tabular-nums sm:w-[84px]"

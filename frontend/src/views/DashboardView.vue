@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import SeriesCard from '@/components/SeriesCard.vue'
@@ -56,7 +57,7 @@ async function loadDashboard(): Promise<void> {
   try {
     await libraryStore.fetchDashboard()
   } catch {
-    errorMessage.value = '대시보드 데이터를 불러오지 못했습니다.'
+    errorMessage.value = t('dashboard.couldNotLoadTheDashboard')
   } finally {
     hasLoaded.value = true
   }
@@ -71,13 +72,13 @@ onMounted(() => {
   <section class="space-y-7">
     <!-- Page Header -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-[var(--text-base)] font-semibold">대시보드</h1>
+      <h1 class="text-[var(--text-base)] font-semibold">{{ t('navigation.dashboard') }}</h1>
       <div class="flex items-center gap-2 text-[var(--text-xs)]">
         <button
           type="button"
           class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          title="새로고침"
-          aria-label="새로고침"
+          :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
           @click="loadDashboard"
         >
           <AppIcon name="refresh" :size="15" />
@@ -86,7 +87,7 @@ onMounted(() => {
           to="/library"
           class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
         >
-          전체 서재
+          {{ t('navigation.allTitles') }}
         </RouterLink>
       </div>
     </div>
@@ -108,19 +109,19 @@ onMounted(() => {
       v-if="isEmptyLibrary"
       class="p-8 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-center space-y-3"
     >
-      <h2 class="text-[var(--text-sm)] font-semibold">아직 등록된 만화가 없습니다</h2>
+      <h2 class="text-[var(--text-sm)] font-semibold">{{ t('dashboard.empty') }}</h2>
       <div v-if="authStore.isAdmin" class="flex items-center justify-center gap-2 pt-1 text-[var(--text-xs)]">
         <RouterLink
           to="/settings?tab=libraries"
           class="px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
         >
-          라이브러리 추가하기
+          {{ t('dashboard.addALibrary') }}
         </RouterLink>
         <RouterLink
           to="/settings?tab=cloud"
           class="px-3.5 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)]"
         >
-          Google Drive 연결
+          {{ t('dashboard.connectGoogleDrive') }}
         </RouterLink>
       </div>
     </div>
@@ -128,7 +129,7 @@ onMounted(() => {
     <!-- On Deck (Continue Reading) -->
     <ShelfCarousel
       v-if="onDeck.length > 0"
-      title="계속 읽기"
+      :title="t('dashboard.continueReading')"
       :count="onDeck.length"
       :item-count="onDeck.length"
       view-all-to="/library"
@@ -147,7 +148,7 @@ onMounted(() => {
         :is-cached="item.chapter.isCached"
         :storage-type="item.chapter.storageType"
         :setting-summary="item.settingSummary || ''"
-        action-label="이어보기 →"
+        :action-label="t('seriesCard.continueReading')"
         @open="openChapterReader(item)"
         @open-detail="openSeriesDetail(item.series)"
       />
@@ -156,7 +157,7 @@ onMounted(() => {
     <!-- Recently Added -->
     <ShelfCarousel
       v-if="recentlyAdded.length > 0"
-      title="최근 추가된 작품"
+      :title="t('dashboard.recentlyAdded')"
       :count="recentlyAdded.length"
       :item-count="recentlyAdded.length"
       view-all-to="/library"
@@ -176,7 +177,7 @@ onMounted(() => {
     <!-- Recently Updated -->
     <ShelfCarousel
       v-if="recentlyUpdated.length > 0"
-      title="최근 업데이트"
+      :title="t('dashboard.recentlyUpdated')"
       :count="recentlyUpdated.length"
       :item-count="recentlyUpdated.length"
       view-all-to="/library"

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import type { DownloadStatusResponse } from '@/types/models'
+import { localizeServerMessage } from '@/utils/error'
 
 const props = withDefaults(
   defineProps<{
@@ -20,15 +22,15 @@ const isDownloadProgressActive = computed(() => {
 const downloadStageLabel = computed(() => {
   switch (props.status?.status) {
     case 'DOWNLOADING':
-      return 'Google Drive에서 다운로드 중...'
+      return t('download.downloadingFromGoogleDrive')
     case 'DECRYPTING':
-      return '암호화 해제 중...'
+      return t('download.decrypting')
     case 'READY':
-      return '페이지 준비 중...'
+      return t('download.preparingPages')
     case 'FAILED':
-      return props.status?.message || '다운로드에 실패했습니다.'
+      return localizeServerMessage(props.status?.message, t('download.couldNotDownloadTheChapter'))
     default:
-      return '페이지를 불러오는 중...'
+      return t('download.loadingPages')
   }
 })
 
@@ -96,7 +98,7 @@ const downloadSpeedText = computed(() => {
       v-else
       class="text-center text-[var(--text-xs)] text-[var(--reader-text-muted)]"
     >
-      페이지를 불러오는 중...
+      {{ t('download.loadingPages') }}
     </div>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { ref, useId } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
@@ -14,8 +15,6 @@ const props = withDefaults(
   }>(),
   {
     message: '',
-    confirmLabel: '확인',
-    cancelLabel: '취소',
     danger: false,
     loading: false,
   },
@@ -84,7 +83,7 @@ useModalFocusTrap({
             class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)] disabled:opacity-50"
             @click="handleCancel"
           >
-            {{ cancelLabel }}
+            {{ cancelLabel ?? t('common.cancel') }}
           </button>
           <button
             type="button"
@@ -97,7 +96,7 @@ useModalFocusTrap({
             "
             @click="emit('confirm')"
           >
-            {{ loading ? '처리 중...' : confirmLabel }}
+            {{ loading ? t('common.working') : (confirmLabel ?? t('common.confirm')) }}
           </button>
         </div>
       </div>

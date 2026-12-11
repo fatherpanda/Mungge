@@ -1,4 +1,5 @@
 import axios, { isAxiosError } from 'axios'
+import { locale } from '@/i18n'
 
 /**
  * 요청이 AbortController 또는 Axios 취소에 의해 중단되었는지 판별합니다.
@@ -21,17 +22,24 @@ export function extractApiErrorMessage(err: unknown, fallback: string): string {
   if (isAxiosError(err)) {
     const data = err.response?.data
     if (typeof data === 'string' && data.trim()) {
-      return data.trim()
+      return localizeServerMessage(data, fallback)
     }
     if (data && typeof data === 'object') {
       const record = data as Record<string, unknown>
       for (const key of ['message', 'detail', 'error'] as const) {
         const value = record[key]
         if (typeof value === 'string' && value.trim()) {
-          return value.trim()
+          return localizeServerMessage(value, fallback)
         }
       }
     }
   }
   return fallback
+}
+
+export function localizeServerMessage(message: string | undefined | null, fallback: string): string {
+  const text = message?.trim()
+  if (!text) return fallback
+  const containsKorean = /[가-힣]/.test(text)
+  return containsKorean === (locale.value === 'ko') ? text : fallback
 }

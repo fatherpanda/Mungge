@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
+import { AGE_RATING_OPTIONS, formatAccessRating, formatUserRole } from '@/utils/formatters'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createUser, deleteUser, getUsers, updateUser } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
@@ -21,7 +23,7 @@ const editingUser = ref<User | null>(null)
 const pendingDeleteUser = ref<User | null>(null)
 const deletingUser = ref(false)
 const deleteUserMessage = computed(() =>
-  pendingDeleteUser.value ? `"${pendingDeleteUser.value.username}" 계정을 삭제하시겠습니까?` : '',
+  pendingDeleteUser.value ? t('users.deleteTheAccount', { username: pendingDeleteUser.value.username }) : '',
 )
 
 useModalFocusTrap({
@@ -52,7 +54,7 @@ async function loadUsers(): Promise<void> {
   try {
     users.value = await getUsers()
   } catch {
-    errorMessage.value = '사용자 목록을 불러오지 못했습니다. (관리자 권한 필요)'
+    errorMessage.value = t('users.couldNotLoadUsersAdministratorAccessIsRequired')
   } finally {
     loading.value = false
   }
@@ -88,7 +90,7 @@ async function handleSubmit(): Promise<void> {
         newPassword: form.password.trim() || undefined,
       })
       users.value = users.value.map((u) => (u.id === updated.id ? updated : u))
-      noticeMessage.value = `"${updated.username}" 계정 정보가 수정되었습니다.`
+      noticeMessage.value = t('users.accountWasUpdated', { username: updated.username })
     } else {
       const created = await createUser({
         username: form.username.trim(),
@@ -97,11 +99,11 @@ async function handleSubmit(): Promise<void> {
         maxAgeRating: form.maxAgeRating,
       })
       users.value = [...users.value, created]
-      noticeMessage.value = `"${created.username}" 계정이 생성되었습니다.`
+      noticeMessage.value = t('users.accountWasCreated', { username: created.username })
     }
     showModal.value = false
   } catch {
-    errorMessage.value = '사용자 저장에 실패했습니다. (중복 아이디 또는 입력값 확인)'
+    errorMessage.value = t('users.couldNotSaveTheAccountCheckForA')
   } finally {
     submitting.value = false
   }
@@ -120,10 +122,10 @@ async function confirmDeleteUser(): Promise<void> {
   try {
     await deleteUser(user.id)
     users.value = users.value.filter((u) => u.id !== user.id)
-    noticeMessage.value = `"${user.username}" 계정이 삭제되었습니다.`
+    noticeMessage.value = t('users.accountWasDeleted', { username: user.username })
     pendingDeleteUser.value = null
   } catch {
-    errorMessage.value = '사용자 삭제에 실패했습니다. (본인 또는 마지막 관리자 삭제 불가)'
+    errorMessage.value = t('users.couldNotDeleteTheAccountTheCurrentAccount')
   } finally {
     deletingUser.value = false
   }
@@ -137,13 +139,13 @@ onMounted(() => {
 <template>
   <div class="space-y-4 text-[var(--text-xs)]">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-[var(--text-sm)] font-semibold">사용자 · 권한 관리</h2>
+      <h2 class="text-[var(--text-sm)] font-semibold">{{ t('users.manageUsersAndPermissions') }}</h2>
       <div class="flex items-center gap-2">
         <button
           type="button"
           class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          title="새로고침"
-          aria-label="새로고침"
+          :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
           @click="loadUsers"
         >
           <AppIcon name="refresh" :size="15" />
@@ -151,8 +153,8 @@ onMounted(() => {
         <button
           type="button"
           class="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center"
-          title="사용자 추가"
-          aria-label="사용자 추가"
+          :title="t('users.addUser')"
+          :aria-label="t('users.addUser')"
           @click="openCreateModal"
         >
           <AppIcon name="plus" :size="15" />
@@ -188,18 +190,18 @@ onMounted(() => {
       <table class="w-full text-left border-collapse">
         <thead>
           <tr class="border-b border-[var(--border)] text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            <th class="px-4 py-2.5 font-semibold">계정</th>
-            <th class="px-4 py-2.5 font-semibold">역할</th>
-            <th class="px-4 py-2.5 font-semibold">연령 제한</th>
-            <th class="px-4 py-2.5 font-semibold">OPDS 키</th>
-            <th class="px-4 py-2.5 font-semibold text-right">작업</th>
+            <th class="px-4 py-2.5 font-semibold">{{ t('users.account') }}</th>
+            <th class="px-4 py-2.5 font-semibold">{{ t('account.role') }}</th>
+            <th class="px-4 py-2.5 font-semibold">{{ t('users.ageRestriction') }}</th>
+            <th class="px-4 py-2.5 font-semibold">{{ t('users.opdsKey') }}</th>
+            <th class="px-4 py-2.5 font-semibold text-right">{{ t('libraryAdmin.actions') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-[var(--card-border)]">
           <tr v-for="user in users" :key="user.id" class="hover:bg-[var(--card-hover)]">
             <td class="px-4 py-3 font-medium">
               {{ user.username }}
-              <span v-if="authStore.user?.id === user.id" class="ml-1 text-[var(--text-2xs)] text-[var(--muted-foreground)]">(나)</span>
+              <span v-if="authStore.user?.id === user.id" class="ml-1 text-[var(--text-2xs)] text-[var(--muted-foreground)]">{{ t('users.currentUser') }}</span>
             </td>
             <td class="px-4 py-3">
               <span
@@ -218,7 +220,7 @@ onMounted(() => {
                       }
                 "
               >
-                {{ user.role }}
+                {{ formatUserRole(user.role) }}
               </span>
             </td>
             <td class="px-4 py-3">
@@ -238,11 +240,11 @@ onMounted(() => {
                       }
                 "
               >
-                {{ user.maxAgeRating }}
+                {{ formatAccessRating(user.maxAgeRating) }}
               </span>
             </td>
             <td class="px-4 py-3 text-[var(--muted-foreground)]">
-              {{ user.hasApiKey ? '발급됨' : '미발급' }}
+              {{ user.hasApiKey ? t('users.issued') : t('users.notIssued') }}
             </td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1.5">
@@ -251,7 +253,7 @@ onMounted(() => {
                   class="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)]"
                   @click="openEditModal(user)"
                 >
-                  편집
+                  {{ t('common.edit') }}
                 </button>
                 <button
                   type="button"
@@ -259,14 +261,14 @@ onMounted(() => {
                   class="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] disabled:opacity-40"
                   @click="requestDeleteUser(user)"
                 >
-                  삭제
+                  {{ t('common.delete') }}
                 </button>
               </div>
             </td>
           </tr>
           <tr v-if="!loading && users.length === 0">
             <td colspan="5" class="px-4 py-8 text-center text-[var(--muted-foreground)]">
-              표시할 사용자가 없습니다.
+              {{ t('users.noUsersToDisplay') }}
             </td>
           </tr>
         </tbody>
@@ -283,16 +285,16 @@ onMounted(() => {
         ref="userModalRef"
         role="dialog"
         aria-modal="true"
-        :aria-label="editingUser ? '사용자 편집' : '새 사용자 추가'"
+        :aria-label="editingUser ? t('users.editUser') : t('users.addAUser')"
         class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <h3 class="text-[var(--text-sm)] font-semibold">
-            {{ editingUser ? `사용자 편집 (${editingUser.username})` : '새 사용자 추가' }}
+            {{ editingUser ? t('users.editUserLabel', { username: editingUser.username }) : t('users.addAUser') }}
           </h3>
           <button
             type="button"
-            aria-label="닫기"
+            :aria-label="t('common.close')"
             class="w-7 h-7 rounded-[var(--radius-sm)] hover:bg-[var(--card-hover)] flex items-center justify-center text-[var(--muted-foreground)]"
             @click="showModal = false"
           >
@@ -302,7 +304,7 @@ onMounted(() => {
 
         <form class="space-y-3" @submit.prevent="handleSubmit">
           <div v-if="!editingUser" class="space-y-1">
-            <label for="user-modal-username" class="block text-[var(--muted-foreground)]">계정 아이디</label>
+            <label for="user-modal-username" class="block text-[var(--muted-foreground)]">{{ t('users.accountUsername') }}</label>
             <input
               id="user-modal-username"
               v-model="form.username"
@@ -315,7 +317,7 @@ onMounted(() => {
 
           <div class="space-y-1">
             <label for="user-modal-password" class="block text-[var(--muted-foreground)]">
-              {{ editingUser ? '새 비밀번호 (변경 시에만 입력)' : '비밀번호' }}
+              {{ editingUser ? t('users.newPasswordOnlyEnterToChange') : t('common.password') }}
             </label>
             <input
               id="user-modal-password"
@@ -323,34 +325,33 @@ onMounted(() => {
               type="password"
               :required="!editingUser"
               minlength="4"
-              placeholder="4자 이상"
+              :placeholder="t('users.atLeast4Characters')"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             />
           </div>
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label for="user-modal-role" class="block text-[var(--muted-foreground)]">역할</label>
+              <label for="user-modal-role" class="block text-[var(--muted-foreground)]">{{ t('account.role') }}</label>
               <select
                 id="user-modal-role"
                 v-model="form.role"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
-                <option value="USER">USER (일반)</option>
-                <option value="ADMIN">ADMIN (관리자)</option>
+                <option value="USER">{{ t('users.user') }}</option>
+                <option value="ADMIN">{{ t('users.administrator') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label for="user-modal-age-rating" class="block text-[var(--muted-foreground)]">연령 제한</label>
+              <label for="user-modal-age-rating" class="block text-[var(--muted-foreground)]">{{ t('users.ageRestriction') }}</label>
               <select
                 id="user-modal-age-rating"
                 v-model="form.maxAgeRating"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
-                <option value="EVERYONE">EVERYONE</option>
-                <option value="TEEN">TEEN (12+)</option>
-                <option value="MATURE">MATURE (15+)</option>
-                <option value="ADULT">ADULT (19+)</option>
+                <option v-for="option in AGE_RATING_OPTIONS" :key="option.value" :value="option.value">
+                  {{ formatAccessRating(option.value) }}
+                </option>
               </select>
             </div>
           </div>
@@ -361,14 +362,14 @@ onMounted(() => {
               class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)]"
               @click="showModal = false"
             >
-              취소
+              {{ t('common.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="submitting"
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
             >
-              {{ submitting ? '저장 중...' : '저장' }}
+              {{ submitting ? t('common.saving') : t('common.save') }}
             </button>
           </div>
         </form>
@@ -377,9 +378,9 @@ onMounted(() => {
 
     <ConfirmModal
       :open="pendingDeleteUser !== null"
-      title="사용자 삭제"
+      :title="t('users.deleteUser')"
       :message="deleteUserMessage"
-      confirm-label="삭제"
+      :confirm-label="t('common.delete')"
       :danger="true"
       :loading="deletingUser"
       @confirm="confirmDeleteUser"

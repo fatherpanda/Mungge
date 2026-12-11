@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { ref, useId, watch } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type { ReadingListSummary } from '@/api/library'
@@ -76,7 +77,7 @@ function handleCreate(): void {
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <div class="min-w-0">
-            <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">리딩 리스트에 추가</h3>
+            <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">{{ t('series.addToAReadingList') }}</h3>
             <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)] truncate mt-0.5">
               {{ targetLabel }}
             </p>
@@ -84,7 +85,7 @@ function handleCreate(): void {
           <button
             type="button"
             :disabled="saving"
-            aria-label="닫기"
+            :aria-label="t('common.close')"
             class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0 disabled:opacity-50"
             @click="handleClose"
           >
@@ -94,7 +95,7 @@ function handleCreate(): void {
 
         <div class="space-y-1.5 max-h-56 overflow-y-auto">
           <p v-if="loading" class="text-[var(--muted-foreground)] text-center py-3">
-            리딩 리스트를 불러오는 중...
+            {{ t('seriesReadingLists.loadingReadingLists') }}
           </p>
           <template v-else>
             <button
@@ -107,11 +108,11 @@ function handleCreate(): void {
             >
               <span class="truncate font-medium text-[var(--foreground)]">{{ list.name }}</span>
               <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums shrink-0">
-                {{ list.itemCount }}화
+                {{ t('seriesReadingLists.chapterCount', { itemCount: list.itemCount }, list.itemCount) }}
               </span>
             </button>
             <p v-if="readingLists.length === 0" class="text-[var(--muted-foreground)] text-center py-2">
-              아직 리딩 리스트가 없습니다.
+              {{ t('seriesReadingLists.noReadingListsYet') }}
             </p>
           </template>
         </div>
@@ -120,8 +121,8 @@ function handleCreate(): void {
           <input
             v-model="newReadingListName"
             type="text"
-            aria-label="새 리딩 리스트 이름"
-            placeholder="새 리딩 리스트 이름..."
+            :aria-label="t('readingLists.newReadingListName')"
+            :placeholder="t('readingLists.newReadingListNameEllipsis')"
             class="flex-1 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
           />
           <button
@@ -129,7 +130,7 @@ function handleCreate(): void {
             :disabled="saving || !newReadingListName.trim()"
             class="h-8 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium disabled:opacity-50"
           >
-            추가
+            {{ t('common.add') }}
           </button>
         </form>
       </div>

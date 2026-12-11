@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import AppIcon from '@/components/AppIcon.vue'
 import type { PageBookmark } from '@/api/library'
 
@@ -33,15 +34,15 @@ const emit = defineEmits<{
             {{ bm.seriesTitle }} — {{ bm.chapterTitle }}
           </div>
           <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)] mt-0.5 tabular-nums">
-            {{ bm.pageNumber }}페이지
+            {{ t('bookmarks.pageLabel', { pageNumber: bm.pageNumber }) }}
             <span v-if="bm.label"> · {{ bm.label }}</span>
           </div>
         </div>
         <button
           type="button"
           class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center shrink-0"
-          title="북마크 삭제"
-          aria-label="북마크 삭제"
+          :title="t('bookmarks.deleteBookmark')"
+          :aria-label="t('bookmarks.deleteBookmark')"
           @click.stop="emit('deleteBookmark', bm)"
         >
           <AppIcon name="trash" :size="14" />
@@ -52,7 +53,7 @@ const emit = defineEmits<{
       v-else
       class="p-8 text-center rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]"
     >
-      저장된 북마크가 없습니다.
+      {{ t('bookmarks.noBookmarksSaved') }}
     </div>
   </div>
 </template>

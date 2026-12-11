@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { ref } from 'vue'
 import type { Chapter } from '@/types/models'
 import AppIcon from '@/components/AppIcon.vue'
@@ -39,8 +40,8 @@ function getProgressPercent(chapter: Chapter): number {
 
 function getFirstPageLabel(chapterId: number): string {
   const value = props.chapterFirstPageMap[chapterId]
-  if (value === undefined) return '1p 단독'
-  return value ? '1p 단독' : '1-2p'
+  if (value === undefined) return t('chapterDrawer.firstPageAlone')
+  return value ? t('chapterDrawer.firstPageAlone') : '1-2p'
 }
 </script>
 
@@ -56,7 +57,7 @@ function getFirstPageLabel(chapterId: number): string {
     ref="drawerRef"
     role="dialog"
     aria-modal="true"
-    aria-label="권 / 챕터 목록"
+    :aria-label="t('chapterDrawer.chapterList')"
     class="fixed sm:absolute right-0 top-0 bottom-0 z-[var(--z-reader-drawer)] w-[var(--reader-drawer-width)] max-w-[85vw] bg-[var(--reader-drawer-bg)] text-[var(--reader-text)] border-l border-[var(--reader-popup-border)] shadow-[var(--shadow-modal)] flex flex-col text-[var(--text-xs)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]"
   >
     <!-- Header -->
@@ -64,16 +65,16 @@ function getFirstPageLabel(chapterId: number): string {
       class="flex items-center justify-between px-3.5 py-3 border-b border-[var(--reader-chrome-border)] shrink-0"
     >
       <div class="flex items-center gap-2">
-        <span class="font-semibold text-[var(--text-sm)]">권 / 챕터 목록</span>
+        <span class="font-semibold text-[var(--text-sm)]">{{ t('chapterDrawer.chapterList') }}</span>
         <span class="text-[var(--text-2xs)] text-[var(--reader-text-muted)] tabular-nums">
-          {{ chapters.length }}권
+          {{ t('chapterDrawer.volumeCount', { length: chapters.length }, chapters.length) }}
         </span>
       </div>
       <button
         type="button"
         class="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center"
-        title="닫기"
-        aria-label="닫기"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <AppIcon name="close" :size="15" />
@@ -110,7 +111,7 @@ function getFirstPageLabel(chapterId: number): string {
                   }
             "
           >
-            {{ chapter.isCached ? '캐시됨' : 'GDrive' }}
+            {{ chapter.isCached ? t('chapterDrawer.cached') : 'GDrive' }}
           </span>
         </div>
 
@@ -143,7 +144,7 @@ function getFirstPageLabel(chapterId: number): string {
         v-if="chapters.length === 0"
         class="py-8 text-center text-[var(--reader-text-muted)]"
       >
-        표시할 권/챕터가 없습니다.
+        {{ t('chapterDrawer.empty') }}
       </div>
     </div>
   </aside>

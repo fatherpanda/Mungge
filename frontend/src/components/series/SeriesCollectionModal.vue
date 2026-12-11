@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { ref, useId, watch } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type { CollectionItem } from '@/api/library'
@@ -66,10 +67,10 @@ function handleCreate(): void {
         class="relative w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--foreground)]"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">컬렉션 관리</h3>
+          <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">{{ t('seriesCollections.manageCollections') }}</h3>
           <button
             type="button"
-            aria-label="닫기"
+            :aria-label="t('common.close')"
             class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             @click="emit('close')"
           >
@@ -95,7 +96,7 @@ function handleCreate(): void {
             <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">{{ col.seriesCount }}</span>
           </label>
           <p v-if="collections.length === 0" class="text-[var(--muted-foreground)] text-center py-2">
-            아직 컬렉션이 없습니다.
+            {{ t('seriesCollections.noCollectionsYet') }}
           </p>
         </div>
 
@@ -103,8 +104,8 @@ function handleCreate(): void {
           <input
             v-model="newCollectionName"
             type="text"
-            aria-label="새 컬렉션 이름"
-            placeholder="새 컬렉션 이름..."
+            :aria-label="t('collections.newCollectionName')"
+            :placeholder="t('collections.newCollectionNameEllipsis')"
             class="flex-1 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
           />
           <button
@@ -112,7 +113,7 @@ function handleCreate(): void {
             :disabled="!newCollectionName.trim()"
             class="h-8 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium disabled:opacity-50"
           >
-            추가
+            {{ t('common.add') }}
           </button>
         </form>
       </div>

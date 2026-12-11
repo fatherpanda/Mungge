@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { PUBLICATION_STATUS_OPTIONS } from '@/utils/formatters'
@@ -97,46 +98,46 @@ useModalFocusTrap({
       @submit.prevent="handleSubmit"
     >
       <h2 id="bulk-series-title" class="text-[var(--text-sm)] font-semibold">
-        {{ targetCount }}개 작품 정보 편집
+        {{ t('bulkEdit.selectedTitles', { targetCount }, targetCount) }}
       </h2>
       <div class="space-y-1.5">
         <label class="flex items-center gap-2">
           <input id="bulk-series-author-toggle" v-model="authorEnabled" type="checkbox" />
-          작가 변경
+          {{ t('bulkEdit.changeAuthor') }}
         </label>
         <input
           v-model="author"
-          aria-label="작가 이름"
+          :aria-label="t('bulkEdit.authorName')"
           :disabled="!authorEnabled"
-          placeholder="비워 두면 기존 작가를 지웁니다"
+          :placeholder="t('bulkEdit.leaveBlankToClearTheCurrentAuthor')"
           class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5 disabled:opacity-50"
         />
       </div>
       <label class="block space-y-1.5">
-        <span>연재 상태</span>
+        <span>{{ t('common.publicationStatus') }}</span>
         <select
           v-model="publicationStatus"
           class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5"
         >
-          <option value="">변경 안 함</option>
+          <option value="">{{ t('bulkEdit.noChange') }}</option>
           <option v-for="option in PUBLICATION_STATUS_OPTIONS" :key="option.value" :value="option.value">
             {{ option.label }}
           </option>
         </select>
       </label>
       <label class="block space-y-1.5">
-        <span>추가할 태그</span>
+        <span>{{ t('bulkEdit.tagsToAdd') }}</span>
         <input
           v-model="addTags"
-          placeholder="쉼표로 구분"
+          :placeholder="t('bulkEdit.separateWithCommas')"
           class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5"
         />
       </label>
       <label class="block space-y-1.5">
-        <span>제거할 태그</span>
+        <span>{{ t('bulkEdit.tagsToRemove') }}</span>
         <input
           v-model="removeTags"
-          placeholder="쉼표로 구분"
+          :placeholder="t('bulkEdit.separateWithCommas')"
           class="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2.5"
         />
       </label>
@@ -148,14 +149,14 @@ useModalFocusTrap({
           class="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5"
           @click="handleClose"
         >
-          취소
+          {{ t('common.cancel') }}
         </button>
         <button
           type="submit"
           :disabled="!canSave || saving"
           class="rounded-[var(--radius-sm)] bg-[var(--primary)] px-3 py-1.5 font-semibold text-[var(--primary-foreground)] disabled:opacity-50"
         >
-          {{ saving ? '저장 중…' : '저장' }}
+          {{ saving ? t('common.savingEllipsis') : t('common.save') }}
         </button>
       </div>
     </form>

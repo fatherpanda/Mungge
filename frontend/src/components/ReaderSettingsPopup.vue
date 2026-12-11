@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, ref } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type {
@@ -30,28 +31,28 @@ const emit = defineEmits<{
   'set-cover': []
 }>()
 
-const DIRECTION_OPTIONS: { value: ReadDirection; label: string }[] = [
-  { value: 'RTL', label: '우→좌 (RTL)' },
-  { value: 'LTR', label: '좌→우 (LTR)' },
-  { value: 'TB', label: '웹툰 (TB)' },
-]
+const directionOptions = computed<{ value: ReadDirection; label: string }[]>(() => [
+  { value: 'RTL', label: t('readerSettings.rtl') },
+  { value: 'LTR', label: t('readerSettings.ltr') },
+  { value: 'TB', label: t('readerSettings.webtoon') },
+])
 
-const PAGE_SIZE_OPTIONS: { value: PageSize; label: string }[] = [
-  { value: 1, label: '1P (단면)' },
-  { value: 2, label: '2P (양면)' },
-]
+const pageSizeOptions = computed<{ value: PageSize; label: string }[]>(() => [
+  { value: 1, label: t('readerSettings.singlePage') },
+  { value: 2, label: t('readerSettings.twoPageSpread') },
+])
 
-const EFFECT_OPTIONS: { value: PageEffect; label: string }[] = [
-  { value: 'slide', label: 'Slide' },
-  { value: 'fade', label: 'Fade' },
-  { value: 'none', label: '없음' },
-]
+const effectOptions = computed<{ value: PageEffect; label: string }[]>(() => [
+  { value: 'slide', label: t('readerSettings.slide') },
+  { value: 'fade', label: t('readerSettings.fade') },
+  { value: 'none', label: t('common.none') },
+])
 
-const BG_THEMES: { value: string; label: string; cssVar: string }[] = [
-  { value: '#111215', label: '다크 블랙', cssVar: 'var(--reader-bg-black)' },
-  { value: '#27272a', label: '다크 그레이', cssVar: 'var(--reader-bg-gray)' },
-  { value: '#2b2620', label: '세피아 다크', cssVar: 'var(--reader-bg-sepia)' },
-]
+const backgroundThemes = computed<{ value: string; label: string; cssVar: string }[]>(() => [
+  { value: '#111215', label: t('readerSettings.darkBlack'), cssVar: 'var(--reader-bg-black)' },
+  { value: '#27272a', label: t('readerSettings.darkGray'), cssVar: 'var(--reader-bg-gray)' },
+  { value: '#2b2620', label: t('readerSettings.darkSepia'), cssVar: 'var(--reader-bg-sepia)' },
+])
 
 const isWebtoonMode = computed(() => props.settings.readDirection === 'TB')
 const showFirstPageSingle = computed(() => !isWebtoonMode.value && props.settings.pageSize === 2)
@@ -66,9 +67,9 @@ useModalFocusTrap({
 })
 
 function scopeLabel(scope: ReaderScopeType): string {
-  if (scope === 'CHAPTER') return '이 권에만 저장'
-  if (scope === 'SERIES') return '시리즈 저장'
-  return '라이브러리 기본'
+  if (scope === 'CHAPTER') return t('readerSettings.saveForThisVolume')
+  if (scope === 'SERIES') return t('readerSettings.saveForSeries')
+  return t('readerSettings.libraryDefault')
 }
 
 function scopeStyle(scope: ReaderScopeType): Record<string, string> {
@@ -131,10 +132,10 @@ function onWebtoonSliderChange(event: Event): void {
       <div class="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--reader-chrome-border)]">
         <div>
           <h3 id="reader-settings-popup-title" class="text-[var(--text-sm)] font-semibold">
-            뷰어 보기 설정
+            {{ t('readerSettings.readerDisplaySettings') }}
           </h3>
           <p class="text-[var(--text-2xs)] text-[var(--reader-text-muted)] mt-0.5">
-            변경 즉시 뷰어에 적용되고 자동 저장됩니다.
+            {{ t('readerSettings.autoSaveHelp') }}
           </p>
         </div>
         <button
@@ -142,7 +143,7 @@ function onWebtoonSliderChange(event: Event): void {
           class="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] shrink-0"
           @click="emit('close')"
         >
-          닫기
+          {{ t('common.close') }}
         </button>
       </div>
 
@@ -153,7 +154,7 @@ function onWebtoonSliderChange(event: Event): void {
       >
         <div class="min-w-0">
           <div class="font-medium flex flex-wrap items-center gap-1.5">
-            <span>첫 페이지 표지 단독 표시</span>
+            <span>{{ t('readerSettings.firstPageAlone') }}</span>
             <span
               class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
               :style="scopeStyle(sources.firstPageSingle)"
@@ -167,17 +168,17 @@ function onWebtoonSliderChange(event: Event): void {
               :disabled="saving"
               @click="emit('reset-field', 'firstPageSingle')"
             >
-              복원
+              {{ t('readerSettings.restore') }}
             </button>
           </div>
           <div class="text-[var(--text-2xs)] text-[var(--reader-text-muted)] mt-0.5">
-            양면(2P) 보기 시 1페이지를 한 장만 표시할지 결정합니다.
+            {{ t('readerSettings.firstPageAloneHelp') }}
           </div>
         </div>
         <input
           type="checkbox"
           :checked="settings.firstPageSingle"
-          aria-label="첫 페이지 표지 단독 표시"
+          :aria-label="t('readerSettings.firstPageAlone')"
           class="w-4 h-4 accent-[var(--primary)] cursor-pointer shrink-0"
           @change="onFirstPageChange"
         />
@@ -188,7 +189,7 @@ function onWebtoonSliderChange(event: Event): void {
         <!-- Read Direction -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--reader-text-muted)]">읽기 방향</span>
+            <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.readingDirection') }}</span>
             <div class="flex items-center gap-1.5">
               <span
                 class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
@@ -203,13 +204,13 @@ function onWebtoonSliderChange(event: Event): void {
                 :disabled="saving"
                 @click="emit('reset-field', 'readDirection')"
               >
-                복원
+                {{ t('readerSettings.restore') }}
               </button>
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="opt in DIRECTION_OPTIONS"
+              v-for="opt in directionOptions"
               :key="opt.value"
               type="button"
               class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -228,7 +229,7 @@ function onWebtoonSliderChange(event: Event): void {
         <!-- Page Size (Paged Mode) -->
         <div v-if="!isWebtoonMode" class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--reader-text-muted)]">페이지 분할</span>
+            <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.pageLayout') }}</span>
             <div class="flex items-center gap-1.5">
               <span
                 class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
@@ -243,13 +244,13 @@ function onWebtoonSliderChange(event: Event): void {
                 :disabled="saving"
                 @click="emit('reset-field', 'pageSize')"
               >
-                복원
+                {{ t('readerSettings.restore') }}
               </button>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button
-              v-for="opt in PAGE_SIZE_OPTIONS"
+              v-for="opt in pageSizeOptions"
               :key="opt.value"
               type="button"
               class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -272,7 +273,7 @@ function onWebtoonSliderChange(event: Event): void {
         >
           <div class="flex items-center justify-between gap-2">
             <label for="reader-webtoon-side-margin" class="font-medium text-[var(--reader-text-muted)]">
-              웹툰 좌우 여백
+              {{ t('readerSettings.webtoonSideMargins') }}
             </label>
             <div class="flex items-center gap-1.5">
               <span
@@ -288,10 +289,10 @@ function onWebtoonSliderChange(event: Event): void {
                 :disabled="saving"
                 @click="emit('reset-field', 'webtoonSideMargin')"
               >
-                복원
+                {{ t('readerSettings.restore') }}
               </button>
               <span class="font-mono-code tabular-nums text-[var(--info-foreground)] font-semibold ml-1">
-                각 {{ webtoonSideMargin }}%
+                {{ t('readerSettings.sideMarginShort', { webtoonSideMargin }) }}
               </span>
             </div>
           </div>
@@ -302,7 +303,7 @@ function onWebtoonSliderChange(event: Event): void {
             min="0"
             max="40"
             :value="webtoonSideMargin"
-            :aria-valuetext="`한쪽당 ${webtoonSideMargin}%`"
+            :aria-valuetext="t('readerSettings.sideMarginHelp', { webtoonSideMargin })"
             :disabled="saving"
             class="w-full accent-[var(--primary)] cursor-pointer"
             @input="onWebtoonSliderInput"
@@ -314,7 +315,7 @@ function onWebtoonSliderChange(event: Event): void {
         <!-- Page Transition Effect -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--reader-text-muted)]">페이지 전환 효과</span>
+            <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.pageTransitionEffect') }}</span>
             <div class="flex items-center gap-1.5">
               <span
                 class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
@@ -329,13 +330,13 @@ function onWebtoonSliderChange(event: Event): void {
                 :disabled="saving"
                 @click="emit('reset-field', 'pageEffect')"
               >
-                복원
+                {{ t('readerSettings.restore') }}
               </button>
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="opt in EFFECT_OPTIONS"
+              v-for="opt in effectOptions"
               :key="opt.value"
               type="button"
               class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -354,7 +355,7 @@ function onWebtoonSliderChange(event: Event): void {
         <!-- Background Theme (3 Reader Swatches) -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--reader-text-muted)]">배경 테마</span>
+            <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.backgroundTheme') }}</span>
             <div class="flex items-center gap-1.5">
               <span
                 class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
@@ -369,13 +370,13 @@ function onWebtoonSliderChange(event: Event): void {
                 :disabled="saving"
                 @click="emit('reset-field', 'backgroundTheme')"
               >
-                복원
+                {{ t('readerSettings.restore') }}
               </button>
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="theme in BG_THEMES"
+              v-for="theme in backgroundThemes"
               :key="theme.value"
               type="button"
               class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -400,14 +401,14 @@ function onWebtoonSliderChange(event: Event): void {
           class="sm:hidden px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)]"
           @click="emit('set-cover')"
         >
-          현재 페이지 표지 지정
+          {{ t('readerSettings.useCurrentPageAsCover') }}
         </button>
         <button
           type="button"
           class="ml-auto px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold"
           @click="emit('close')"
         >
-          완료
+          {{ t('common.done') }}
         </button>
       </div>
     </div>

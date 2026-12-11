@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
@@ -17,30 +18,30 @@ const emit = defineEmits<{
   clearNotices: []
 }>()
 
-const STATUS_LABELS: Record<PublicationStatus, string> = {
-  ONGOING: '연재중',
-  COMPLETED: '완결',
-  HIATUS: '휴재',
-}
+const statusLabels = computed<Record<PublicationStatus, string>>(() => ({
+  ONGOING: t('metadata.ongoing'),
+  COMPLETED: t('metadata.completed'),
+  HIATUS: t('metadata.hiatus'),
+}))
 
-const AGE_LABELS: Record<AgeRating, string> = {
-  EVERYONE: '전체이용가',
-  TEEN: '15세',
-  MATURE: '17세',
-  ADULT: '성인',
-}
+const ageLabels = computed<Record<AgeRating, string>>(() => ({
+  EVERYONE: t('metadata.everyone'),
+  TEEN: t('smartFilters.ages15'),
+  MATURE: t('smartFilters.ages17'),
+  ADULT: t('metadata.adult'),
+}))
 
-const READ_STATUS_LABELS: Record<string, string> = {
-  UNREAD: '안 읽음',
-  READING: '읽는 중',
-  COMPLETED: '완독',
-}
+const readStatusLabels = computed<Record<string, string>>(() => ({
+  UNREAD: t('smartFilters.unread'),
+  READING: t('smartFilters.reading'),
+  COMPLETED: t('readingLists.finished'),
+}))
 
-const SORT_LABELS: Record<string, string> = {
-  recent: '최근순',
-  title: '제목순',
-  progress: '진행률순',
-}
+const sortLabels = computed<Record<string, string>>(() => ({
+  recent: t('smartFilters.newestFirst'),
+  title: t('smartFilters.byTitle'),
+  progress: t('smartFilters.byProgress'),
+}))
 
 const router = useRouter()
 const libraryStore = useLibraryStore()
@@ -53,35 +54,35 @@ function formatSmartFilterChips(criteria: SmartFilterCriteria): string[] {
     const libName =
       libraryStore.libraries.find((lib) => lib.id === criteria.libraryId)?.name ??
       `#${criteria.libraryId}`
-    chips.push(`라이브러리: ${libName}`)
+    chips.push(t('smartFilters.librarySummary', { libName }))
   }
   if (criteria.readStatus && criteria.readStatus !== 'ALL') {
-    chips.push(`독서: ${READ_STATUS_LABELS[criteria.readStatus] ?? criteria.readStatus}`)
+    chips.push(t('smartFilters.readingSummary', { readStatus: readStatusLabels.value[criteria.readStatus] ?? criteria.readStatus }))
   }
   if (criteria.statuses && criteria.statuses.length > 0) {
     chips.push(
-      `상태: ${criteria.statuses.map((s) => STATUS_LABELS[s] ?? s).join(', ')}`,
+      t('smartFilters.statusSummary', { statuses: criteria.statuses.map((s) => statusLabels.value[s] ?? s).join(', ') }),
     )
   }
   if (criteria.ageRatings && criteria.ageRatings.length > 0) {
     chips.push(
-      `등급: ${criteria.ageRatings.map((a) => AGE_LABELS[a] ?? a).join(', ')}`,
+      t('smartFilters.ratingSummary', { ratings: criteria.ageRatings.map((a) => ageLabels.value[a] ?? a).join(', ') }),
     )
   }
   if (criteria.tags && criteria.tags.length > 0) {
-    chips.push(`태그: ${criteria.tags.map((t) => `#${t}`).join(', ')}`)
+    chips.push(t('smartFilters.tagSummary', { tags: criteria.tags.map((t) => `#${t}`).join(', ') }))
   }
   if (criteria.query && criteria.query.trim()) {
-    chips.push(`검색어: ${criteria.query.trim()}`)
+    chips.push(t('smartFilters.searchSummary', { query: criteria.query.trim() }))
   }
   if (criteria.cacheOnly) {
-    chips.push('로컬 캐시 전용')
+    chips.push(t('smartFilters.localCacheOnly'))
   }
   if (criteria.sort) {
-    chips.push(`정렬: ${SORT_LABELS[criteria.sort] ?? criteria.sort}`)
+    chips.push(t('smartFilters.sortSummary', { sort: sortLabels.value[criteria.sort] ?? criteria.sort }))
   }
   if (chips.length === 0) {
-    chips.push('전체 조건')
+    chips.push(t('smartFilters.allCriteria'))
   }
   return chips
 }
@@ -95,11 +96,11 @@ async function handleTogglePinSmartFilter(filter: SmartFilterItem): Promise<void
     emit(
       'feedback',
       nextPinned
-        ? `"${filter.name}" 필터를 대시보드 선반에 고정했습니다.`
-        : `"${filter.name}" 필터의 대시보드 고정을 해제했습니다.`,
+        ? t('smartFilters.pinnedToTheDashboard', { name: filter.name })
+        : t('smartFilters.unpinnedFromTheDashboard', { name: filter.name }),
     )
   } catch {
-    emit('error', '스마트 필터 고정 상태 변경에 실패했습니다.')
+    emit('error', t('smartFilters.couldNotUpdateTheSmartFilterPin'))
   }
 }
 
@@ -120,7 +121,7 @@ async function handleMoveSmartFilter(index: number, direction: -1 | 1): Promise<
     const updated = await reorderSmartFilters(ids)
     libraryStore.smartFilters = updated
   } catch {
-    emit('error', '스마트 필터 순서 변경에 실패했습니다.')
+    emit('error', t('smartFilters.couldNotReorderSmartFilters'))
   }
 }
 
@@ -152,7 +153,7 @@ function openSmartFilterInLibrary(filterId: number): void {
                 color: var(--link);
               "
             >
-              대시보드 고정됨
+              {{ t('smartFilters.pinnedToDashboard') }}
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
@@ -175,8 +176,8 @@ function openSmartFilterInLibrary(filterId: number): void {
                 ? 'bg-[var(--primary-subtle)] border-[var(--primary-border)] text-[var(--link)]'
                 : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             "
-            :title="filter.pinned ? '대시보드 고정 해제' : '대시보드 고정'"
-            :aria-label="filter.pinned ? '대시보드 고정 해제' : '대시보드 고정'"
+            :title="filter.pinned ? t('smartFilters.unpinFromDashboard') : t('smartFilters.pinToDashboard')"
+            :aria-label="filter.pinned ? t('smartFilters.unpinFromDashboard') : t('smartFilters.pinToDashboard')"
             @click="handleTogglePinSmartFilter(filter)"
           >
             <AppIcon name="pin" :size="14" />
@@ -185,8 +186,8 @@ function openSmartFilterInLibrary(filterId: number): void {
             type="button"
             :disabled="idx === 0"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
-            title="위로"
-            aria-label="위로"
+            :title="t('readingLists.moveUp')"
+            :aria-label="t('readingLists.moveUp')"
             @click="handleMoveSmartFilter(idx, -1)"
           >
             <AppIcon name="chevron-up" :size="14" />
@@ -195,8 +196,8 @@ function openSmartFilterInLibrary(filterId: number): void {
             type="button"
             :disabled="idx === smartFilters.length - 1"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
-            title="아래로"
-            aria-label="아래로"
+            :title="t('readingLists.moveDown')"
+            :aria-label="t('readingLists.moveDown')"
             @click="handleMoveSmartFilter(idx, 1)"
           >
             <AppIcon name="chevron-down" :size="14" />
@@ -204,8 +205,8 @@ function openSmartFilterInLibrary(filterId: number): void {
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center"
-            title="서재에서 열기"
-            aria-label="서재에서 열기"
+            :title="t('smartFilters.openInLibrary')"
+            :aria-label="t('smartFilters.openInLibrary')"
             @click="openSmartFilterInLibrary(filter.id)"
           >
             <AppIcon name="external-link" :size="14" />
@@ -213,8 +214,8 @@ function openSmartFilterInLibrary(filterId: number): void {
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
-            title="삭제"
-            aria-label="삭제"
+            :title="t('common.delete')"
+            :aria-label="t('common.delete')"
             @click="emit('requestDelete', filter)"
           >
             <AppIcon name="trash" :size="14" />
@@ -227,13 +228,13 @@ function openSmartFilterInLibrary(filterId: number): void {
       v-else-if="!loading"
       class="p-8 text-center rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] space-y-3"
     >
-      <p>저장된 스마트 필터가 없습니다.</p>
+      <p>{{ t('smartFilters.noSmartFiltersSaved') }}</p>
       <div>
         <RouterLink
           to="/library"
           class="inline-flex items-center px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
         >
-          서재로 이동
+          {{ t('smartFilters.goToLibrary') }}
         </RouterLink>
       </div>
     </div>

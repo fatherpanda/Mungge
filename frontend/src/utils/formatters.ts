@@ -1,50 +1,73 @@
-import type { AgeRating, PublicationStatus } from '@/types/models'
+import { locale, t } from '@/i18n'
+import type { AgeRating, PublicationStatus, StorageType, UserRole } from '@/types/models'
 
 const AGE_RATING_LABELS: Record<string, string> = {
-  EVERYONE: '전체이용가',
-  TEEN: '15세 이상',
-  MATURE: '17세 이상',
-  ADULT: '성인',
-  UNKNOWN: '미지정',
+  EVERYONE: 'metadata.everyone',
+  TEEN: 'metadata.teen',
+  MATURE: 'metadata.mature',
+  ADULT: 'metadata.adult',
 }
 
 const PUBLICATION_STATUS_LABELS: Record<string, string> = {
-  ONGOING: '연재중',
-  COMPLETED: '완결',
-  HIATUS: '휴재',
-  CANCELLED: '연재중단',
-  UNKNOWN: '미지정',
+  ONGOING: 'metadata.ongoing',
+  COMPLETED: 'metadata.completed',
+  HIATUS: 'metadata.hiatus',
+  CANCELLED: 'metadata.cancelled',
 }
 
-export const AGE_RATING_OPTIONS: ReadonlyArray<{ value: AgeRating; label: string }> = [
-  { value: 'EVERYONE', label: AGE_RATING_LABELS.EVERYONE },
-  { value: 'TEEN', label: AGE_RATING_LABELS.TEEN },
-  { value: 'MATURE', label: AGE_RATING_LABELS.MATURE },
-  { value: 'ADULT', label: AGE_RATING_LABELS.ADULT },
-]
+export const AGE_RATING_OPTIONS = (['EVERYONE', 'TEEN', 'MATURE', 'ADULT'] as const).map((value) => ({
+  value,
+  get label() { return formatAgeRating(value) },
+}))
 
-export const PUBLICATION_STATUS_OPTIONS: ReadonlyArray<{ value: PublicationStatus; label: string }> = [
-  { value: 'ONGOING', label: PUBLICATION_STATUS_LABELS.ONGOING },
-  { value: 'COMPLETED', label: PUBLICATION_STATUS_LABELS.COMPLETED },
-  { value: 'HIATUS', label: PUBLICATION_STATUS_LABELS.HIATUS },
-]
+export const PUBLICATION_STATUS_OPTIONS = (['ONGOING', 'COMPLETED', 'HIATUS'] as const).map((value) => ({
+  value,
+  get label() { return formatPublicationStatus(value) },
+}))
 
 /**
- * 연령 등급 코드를 한국어 라벨로 변환합니다.
+ * 연령 등급 코드를 현재 언어의 라벨로 변환합니다.
  */
 export function formatAgeRating(rating?: AgeRating | string | null): string {
-  if (!rating || !rating.trim()) return AGE_RATING_LABELS.UNKNOWN
+  if (!rating?.trim()) return t('metadata.unspecified')
   const normalized = rating.trim().toUpperCase()
-  return AGE_RATING_LABELS[normalized] ?? rating
+  if (normalized === 'UNKNOWN') return t('metadata.unspecified')
+  return Object.hasOwn(AGE_RATING_LABELS, normalized) ? t(AGE_RATING_LABELS[normalized]) : rating
 }
 
 /**
- * 연재 상태 코드를 한국어 라벨로 변환합니다.
+ * 연재 상태 코드를 현재 언어의 라벨로 변환합니다.
  */
 export function formatPublicationStatus(status?: PublicationStatus | string | null): string {
-  if (!status || !status.trim()) return PUBLICATION_STATUS_LABELS.UNKNOWN
+  if (!status?.trim()) return t('metadata.unspecified')
   const normalized = status.trim().toUpperCase()
-  return PUBLICATION_STATUS_LABELS[normalized] ?? status
+  if (normalized === 'UNKNOWN') return t('metadata.unspecified')
+  return Object.hasOwn(PUBLICATION_STATUS_LABELS, normalized) ? t(PUBLICATION_STATUS_LABELS[normalized]) : status
+}
+
+const accessRatingKeys: Record<AgeRating, string> = {
+  EVERYONE: 'metadata.everyone',
+  TEEN: 'metadata.accessTeen',
+  MATURE: 'metadata.accessMature',
+  ADULT: 'metadata.accessAdult',
+}
+
+export function formatAccessRating(rating: AgeRating): string {
+  return t(accessRatingKeys[rating])
+}
+
+export function formatUserRole(role: UserRole): string {
+  return t(role === 'ADMIN' ? 'users.adminRole' : 'users.userRole')
+}
+
+export function formatStorageType(storageType: StorageType): string {
+  return t(storageType === 'GDRIVE_ENC' ? 'metadata.encryptedDriveStorage' : 'metadata.localStorage')
+}
+
+export function formatDateTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 /**

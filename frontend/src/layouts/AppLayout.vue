@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
+import { formatAccessRating } from '@/utils/formatters'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -149,7 +151,7 @@ onUnmounted(() => {
       href="#main-content"
       class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[var(--z-toast)] focus:px-3 focus:py-2 focus:rounded-[var(--radius-sm)] focus:bg-[var(--primary)] focus:text-[var(--primary-foreground)] focus:text-[var(--text-xs)] focus:font-semibold"
     >
-      본문 바로가기
+      {{ t('navigation.skipToMainContent') }}
     </a>
 
     <!-- Top Header -->
@@ -160,8 +162,8 @@ onUnmounted(() => {
         <button
           type="button"
           class="md:hidden w-11 h-11 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--card)]"
-          title="메뉴 열기"
-          aria-label="메뉴 열기"
+          :title="t('navigation.openMenu')"
+          :aria-label="t('navigation.openMenu')"
           :aria-expanded="mobileMenuOpen"
           @click="mobileMenuOpen = !mobileMenuOpen"
         >
@@ -171,7 +173,7 @@ onUnmounted(() => {
         <RouterLink
           to="/"
           class="flex items-center text-[var(--foreground)] shrink-0"
-          aria-label="Mungge 홈"
+          :aria-label="t('navigation.munggeHome')"
         >
           <BrandLogo :size="28" show-wordmark wordmark-size="md" />
         </RouterLink>
@@ -181,8 +183,8 @@ onUnmounted(() => {
             ref="searchInputRef"
             type="search"
             :value="libraryStore.searchQuery"
-            placeholder="작품명, 작가, 태그 검색..."
-            aria-label="작품명, 작가, 태그 검색"
+            :placeholder="t('navigation.searchPlaceholder')"
+            :aria-label="t('navigation.searchLabel')"
             class="w-full h-8 pl-3 pr-8 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--text-xs)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
             @input="handleSearchInput"
           />
@@ -199,8 +201,8 @@ onUnmounted(() => {
         <RouterLink
           v-if="authStore.isAuthenticated"
           to="/settings"
-          title="설정"
-          aria-label="설정"
+          :title="t('common.settings')"
+          :aria-label="t('common.settings')"
           class="inline-flex items-center justify-center gap-1.5 min-w-11 h-11 sm:min-w-0 sm:h-8 px-2.5 rounded-[var(--radius-sm)] border transition-colors"
           :class="
             isActive('/settings')
@@ -215,14 +217,14 @@ onUnmounted(() => {
               clip-rule="evenodd"
             />
           </svg>
-          <span class="hidden sm:inline">설정</span>
+          <span class="hidden sm:inline">{{ t('common.settings') }}</span>
         </RouterLink>
 
         <button
           type="button"
           class="w-11 h-11 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
-          :title="isLightTheme ? '다크 테마로 전환' : '라이트 테마로 전환'"
-          :aria-label="isLightTheme ? '다크 테마로 전환' : '라이트 테마로 전환'"
+          :title="isLightTheme ? t('navigation.switchToDarkTheme') : t('navigation.switchToLightTheme')"
+          :aria-label="isLightTheme ? t('navigation.switchToDarkTheme') : t('navigation.switchToLightTheme')"
           @click="toggleTheme"
         >
           <AppIcon :name="isLightTheme ? 'moon' : 'sun'" :size="15" />
@@ -232,8 +234,8 @@ onUnmounted(() => {
           v-if="authStore.isAuthenticated"
           type="button"
           class="w-11 h-11 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
-          title="로그아웃"
-          aria-label="로그아웃"
+          :title="t('navigation.logOut')"
+          :aria-label="t('navigation.logOut')"
           @click="handleLogout"
         >
           <AppIcon name="logout" :size="15" />
@@ -255,8 +257,8 @@ onUnmounted(() => {
           <button
             type="button"
             class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
-            :title="sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'"
-            :aria-label="sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'"
+            :title="sidebarCollapsed ? t('navigation.expandSidebar') : t('navigation.collapseSidebar')"
+            :aria-label="sidebarCollapsed ? t('navigation.expandSidebar') : t('navigation.collapseSidebar')"
             :aria-expanded="!sidebarCollapsed"
             @click="toggleSidebar"
           >
@@ -279,8 +281,8 @@ onUnmounted(() => {
         <nav class="space-y-1 text-[var(--text-xs)]">
           <RouterLink
             to="/"
-            :title="sidebarCollapsed ? '대시보드' : undefined"
-            aria-label="대시보드"
+            :title="sidebarCollapsed ? t('navigation.dashboard') : undefined"
+            :aria-label="t('navigation.dashboard')"
             class="flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-sm)] font-medium transition-colors"
             :class="[
               sidebarCollapsed ? 'justify-center px-0' : 'justify-between',
@@ -297,13 +299,13 @@ onUnmounted(() => {
                   clip-rule="evenodd"
                 />
               </svg>
-              <span v-if="!sidebarCollapsed" class="truncate">대시보드</span>
+              <span v-if="!sidebarCollapsed" class="truncate">{{ t('navigation.dashboard') }}</span>
             </span>
           </RouterLink>
           <button
             type="button"
-            :title="sidebarCollapsed ? '전체 서재' : undefined"
-            aria-label="전체 서재"
+            :title="sidebarCollapsed ? t('navigation.allTitles') : undefined"
+            :aria-label="t('navigation.allTitles')"
             class="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-sm)] font-medium transition-colors"
             :class="[
               sidebarCollapsed ? 'justify-center px-0' : '',
@@ -316,12 +318,12 @@ onUnmounted(() => {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4 shrink-0">
               <path d="M2 4.25A2.25 2.25 0 014.25 2h2.5A2.25 2.25 0 019 4.25v2.5A2.25 2.25 0 016.75 9h-2.5A2.25 2.25 0 012 6.75v-2.5zM2 13.25A2.25 2.25 0 014.25 11h2.5A2.25 2.25 0 019 13.25v2.5A2.25 2.25 0 016.75 18h-2.5A2.25 2.25 0 012 15.75v-2.5zM11 4.25A2.25 2.25 0 0113.25 2h2.5A2.25 2.25 0 0118 4.25v2.5A2.25 2.25 0 0115.75 9h-2.5A2.25 2.25 0 0111 6.75v-2.5zM11 13.25A2.25 2.25 0 0113.25 11h2.5A2.25 2.25 0 0118 13.25v2.5A2.25 2.25 0 0115.75 18h-2.5A2.25 2.25 0 0111 15.75v-2.5z" />
             </svg>
-            <span v-if="!sidebarCollapsed" class="truncate">전체 서재</span>
+            <span v-if="!sidebarCollapsed" class="truncate">{{ t('navigation.allTitles') }}</span>
           </button>
           <RouterLink
             to="/collections"
-            :title="sidebarCollapsed ? '컬렉션' : undefined"
-            aria-label="컬렉션"
+            :title="sidebarCollapsed ? t('common.collections') : undefined"
+            :aria-label="t('common.collections')"
             class="flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-sm)] font-medium transition-colors"
             :class="[
               sidebarCollapsed ? 'justify-center px-0' : '',
@@ -333,7 +335,7 @@ onUnmounted(() => {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4 shrink-0">
               <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z" />
             </svg>
-            <span v-if="!sidebarCollapsed" class="truncate">컬렉션</span>
+            <span v-if="!sidebarCollapsed" class="truncate">{{ t('common.collections') }}</span>
           </RouterLink>
         </nav>
 
@@ -342,7 +344,7 @@ onUnmounted(() => {
             v-if="!sidebarCollapsed"
             class="px-2.5 pb-1 text-[var(--muted-foreground)] font-semibold uppercase tracking-wider text-[var(--text-2xs)]"
           >
-            라이브러리
+            {{ t('common.libraries') }}
           </div>
           <div v-else class="border-t border-[var(--border)] my-1" />
           <template v-if="libraryStore.libraries.length > 0">
@@ -373,20 +375,20 @@ onUnmounted(() => {
             </button>
           </template>
           <p v-else-if="!sidebarCollapsed" class="px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            {{ authStore.isAdmin ? '설정에서 라이브러리를 추가해 주세요.' : '표시할 라이브러리가 없습니다.' }}
+            {{ authStore.isAdmin ? t('navigation.addALibraryInSettings') : t('navigation.noLibrariesToDisplay') }}
           </p>
         </nav>
 
         <nav v-if="!sidebarCollapsed" class="space-y-1 text-[var(--text-xs)]">
           <div class="flex items-center justify-between px-2.5 pb-1">
             <span class="text-[var(--muted-foreground)] font-semibold uppercase tracking-wider text-[var(--text-2xs)]">
-              스마트 필터
+              {{ t('common.smartFilters') }}
             </span>
             <RouterLink
               to="/collections?tab=smartFilters"
               class="text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)]"
             >
-              관리
+              {{ t('navigation.manage') }}
             </RouterLink>
           </div>
           <template v-if="quickSmartFilters.length > 0">
@@ -409,7 +411,7 @@ onUnmounted(() => {
             to="/library"
             class="block px-2.5 py-1.5 text-[var(--text-2xs)] text-[var(--muted-foreground)] hover:text-[var(--link)] transition-colors"
           >
-            + 서재에서 필터 만들기
+            {{ t('navigation.createAFilterInTheLibrary') }}
           </RouterLink>
         </nav>
 
@@ -418,13 +420,13 @@ onUnmounted(() => {
             v-if="!sidebarCollapsed"
             class="px-2.5 pb-1 text-[var(--muted-foreground)] font-semibold uppercase tracking-wider text-[var(--text-2xs)]"
           >
-            빠른 필터
+            {{ t('navigation.quickFilters') }}
           </div>
           <div v-else class="border-t border-[var(--border)] my-1" />
           <button
             type="button"
-            :title="sidebarCollapsed ? '로컬 캐시됨' : undefined"
-            aria-label="로컬 캐시됨"
+            :title="sidebarCollapsed ? t('navigation.cachedLocally') : undefined"
+            :aria-label="t('navigation.cachedLocally')"
             class="w-full text-left px-2.5 py-1.5 rounded-[var(--radius-sm)] text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] flex items-center gap-2"
             :class="sidebarCollapsed ? 'justify-center px-0 py-2' : ''"
             @click="
@@ -438,7 +440,7 @@ onUnmounted(() => {
               <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
               <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
             </svg>
-            <span v-if="!sidebarCollapsed" class="truncate">로컬 캐시됨</span>
+            <span v-if="!sidebarCollapsed" class="truncate">{{ t('navigation.cachedLocally') }}</span>
           </button>
         </nav>
 
@@ -447,11 +449,11 @@ onUnmounted(() => {
           class="mt-auto pt-3 border-t border-[var(--border)] text-[var(--text-xs)]"
         >
           <div class="px-2.5 pt-1 text-[var(--text-2xs)] text-[var(--muted-foreground)] truncate">
-            사용자:
+            {{ t('navigation.userLabel') }}
             <strong class="text-[var(--foreground)]">
-              {{ authStore.user?.username ?? '게스트' }}
+              {{ authStore.user?.username ?? t('navigation.guest') }}
             </strong>
-            <span v-if="authStore.user"> ({{ authStore.user.maxAgeRating }})</span>
+            <span v-if="authStore.user"> ({{ formatAccessRating(authStore.user.maxAgeRating) }})</span>
           </div>
         </div>
       </aside>
@@ -461,7 +463,7 @@ onUnmounted(() => {
         v-if="mobileMenuOpen"
         role="dialog"
         aria-modal="true"
-        aria-label="모바일 내비게이션"
+        :aria-label="t('navigation.mobileNavigation')"
         class="fixed inset-0 z-[var(--z-drawer)] md:hidden"
       >
         <div
@@ -478,8 +480,8 @@ onUnmounted(() => {
             <button
               type="button"
               class="w-11 h-11 rounded-[var(--radius-sm)] border border-[var(--border)] inline-flex items-center justify-center"
-              title="닫기"
-              aria-label="닫기"
+              :title="t('common.close')"
+              :aria-label="t('common.close')"
               @click="mobileMenuOpen = false"
             >
               <AppIcon name="close" :size="16" />
@@ -491,21 +493,21 @@ onUnmounted(() => {
               class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="navigateTo('/')"
             >
-              대시보드
+              {{ t('navigation.dashboard') }}
             </button>
             <button
               type="button"
               class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="selectLibrary(null)"
             >
-              전체 서재
+              {{ t('navigation.allTitles') }}
             </button>
             <button
               type="button"
               class="w-full min-h-11 text-left px-2.5 py-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--card)]"
               @click="navigateTo('/collections')"
             >
-              컬렉션
+              {{ t('common.collections') }}
             </button>
             <button
               v-for="lib in libraryStore.libraries"
@@ -519,14 +521,14 @@ onUnmounted(() => {
             <div class="pt-3 border-t border-[var(--border)] space-y-1">
               <div class="flex items-center justify-between px-2.5 pb-1">
                 <span class="text-[var(--muted-foreground)] font-semibold uppercase tracking-wider text-[var(--text-2xs)]">
-                  스마트 필터
+                  {{ t('common.smartFilters') }}
                 </span>
                 <button
                   type="button"
                   class="min-h-8 px-1.5 text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)]"
                   @click="navigateTo('/collections?tab=smartFilters')"
                 >
-                  관리
+                  {{ t('navigation.manage') }}
                 </button>
               </div>
               <template v-if="quickSmartFilters.length > 0">
@@ -551,7 +553,7 @@ onUnmounted(() => {
                 class="w-full min-h-11 text-left px-2.5 py-2 text-[var(--text-2xs)] text-[var(--muted-foreground)] hover:text-[var(--link)]"
                 @click="navigateTo('/library')"
               >
-                + 서재에서 필터 만들기
+                {{ t('navigation.createAFilterInTheLibrary') }}
               </button>
             </div>
           </div>

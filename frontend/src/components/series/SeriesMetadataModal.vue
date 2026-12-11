@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
+import { AGE_RATING_OPTIONS, formatAccessRating } from '@/utils/formatters'
 import { reactive, ref, useId, watch } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type { SeriesUpdatePayload } from '@/api/library'
@@ -131,11 +133,11 @@ function handleSubmit(): void {
         class="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--foreground)]"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
-          <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">작품 정보 편집</h3>
+          <h3 :id="titleId" class="text-[var(--text-sm)] font-semibold">{{ t('seriesMetadata.editTitleInformation') }}</h3>
           <button
             type="button"
             :disabled="saving"
-            aria-label="닫기"
+            :aria-label="t('common.close')"
             class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
             @click="handleClose"
           >
@@ -145,7 +147,7 @@ function handleSubmit(): void {
 
         <form class="space-y-3" @submit.prevent="handleSubmit">
           <div class="space-y-1">
-            <label for="series-edit-title" class="block text-[var(--muted-foreground)]">제목</label>
+            <label for="series-edit-title" class="block text-[var(--muted-foreground)]">{{ t('common.title') }}</label>
             <input
               id="series-edit-title"
               v-model="form.title"
@@ -159,17 +161,17 @@ function handleSubmit(): void {
           <div class="flex flex-wrap gap-4">
             <label class="inline-flex items-center gap-1.5">
               <input v-model="form.titleLocked" type="checkbox" />
-              제목 잠금
+              {{ t('seriesMetadata.lockTitle') }}
             </label>
-            <label class="inline-flex items-center gap-1.5" title="회차 표지를 바꿔도 작품 표지를 유지합니다">
+            <label class="inline-flex items-center gap-1.5" :title="t('seriesMetadata.keepTheSeriesCoverWhenChapterCoversChange')">
               <input v-model="form.coverLocked" type="checkbox" />
-              작품 표지 잠금
+              {{ t('seriesMetadata.lockSeriesCover') }}
             </label>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label for="series-edit-author" class="block text-[var(--muted-foreground)]">작가</label>
+              <label for="series-edit-author" class="block text-[var(--muted-foreground)]">{{ t('common.author') }}</label>
               <input
                 id="series-edit-author"
                 v-model="form.author"
@@ -178,7 +180,7 @@ function handleSubmit(): void {
               />
             </div>
             <div class="space-y-1">
-              <label for="series-edit-publisher" class="block text-[var(--muted-foreground)]">출판사</label>
+              <label for="series-edit-publisher" class="block text-[var(--muted-foreground)]">{{ t('common.publisher') }}</label>
               <input
                 id="series-edit-publisher"
                 v-model="form.publisher"
@@ -190,45 +192,44 @@ function handleSubmit(): void {
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label for="series-edit-status" class="block text-[var(--muted-foreground)]">연재 상태</label>
+              <label for="series-edit-status" class="block text-[var(--muted-foreground)]">{{ t('common.publicationStatus') }}</label>
               <select
                 id="series-edit-status"
                 v-model="form.publicationStatus"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
-                <option value="ONGOING">연재중</option>
-                <option value="COMPLETED">완결</option>
-                <option value="HIATUS">휴재</option>
+                <option value="ONGOING">{{ t('metadata.ongoing') }}</option>
+                <option value="COMPLETED">{{ t('metadata.completed') }}</option>
+                <option value="HIATUS">{{ t('metadata.hiatus') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label for="series-edit-age-rating" class="block text-[var(--muted-foreground)]">연령 등급</label>
+              <label for="series-edit-age-rating" class="block text-[var(--muted-foreground)]">{{ t('common.ageRating') }}</label>
               <select
                 id="series-edit-age-rating"
                 v-model="form.ageRating"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
-                <option value="EVERYONE">EVERYONE</option>
-                <option value="TEEN">TEEN (12+)</option>
-                <option value="MATURE">MATURE (15+)</option>
-                <option value="ADULT">ADULT (19+)</option>
+                <option v-for="option in AGE_RATING_OPTIONS" :key="option.value" :value="option.value">
+                  {{ formatAccessRating(option.value) }}
+                </option>
               </select>
             </div>
           </div>
 
           <div class="space-y-1">
-            <label for="series-edit-tags" class="block text-[var(--muted-foreground)]">태그 (쉼표로 구분)</label>
+            <label for="series-edit-tags" class="block text-[var(--muted-foreground)]">{{ t('seriesMetadata.tagsCommaSeparated') }}</label>
             <input
               id="series-edit-tags"
               v-model="form.tagsText"
               type="text"
-              placeholder="예: 액션, 판타지, 완결추천"
+              :placeholder="t('seriesMetadata.eGActionFantasyCompleted')"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             />
           </div>
 
           <div class="space-y-1">
-            <label for="series-edit-summary" class="block text-[var(--muted-foreground)]">줄거리</label>
+            <label for="series-edit-summary" class="block text-[var(--muted-foreground)]">{{ t('series.synopsis') }}</label>
             <textarea
               id="series-edit-summary"
               v-model="form.summary"
@@ -244,14 +245,14 @@ function handleSubmit(): void {
               class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)] disabled:opacity-50"
               @click="handleClose"
             >
-              취소
+              {{ t('common.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="saving"
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
             >
-              {{ saving ? '저장 중...' : '저장' }}
+              {{ saving ? t('common.saving') : t('common.save') }}
             </button>
           </div>
         </form>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
+import { formatDateTime, formatStorageType } from '@/utils/formatters'
 import { onMounted, ref } from 'vue'
 import { evictCache, getBackups, runBackupNow } from '@/api/admin'
 import type { BackupItem } from '@/types/models'
@@ -32,9 +34,9 @@ async function handleRunBackup(): Promise<void> {
   try {
     const created = await runBackupNow()
     backups.value = [created, ...backups.value]
-    notice.value = 'SQLite 암호화 스냅샷 백업이 완료되었습니다.'
+    notice.value = t('backup.createdAnEncryptedSqliteSnapshot')
   } catch {
-    notice.value = '백업 실행에 실패했습니다.'
+    notice.value = t('backup.couldNotRunTheBackup')
   } finally {
     runningBackup.value = false
   }
@@ -45,9 +47,9 @@ async function handleRunEviction(): Promise<void> {
   notice.value = null
   try {
     await evictCache('normal')
-    notice.value = '캐시 Eviction 스케줄 작업이 즉시 실행되었습니다.'
+    notice.value = t('backup.ranLocalCacheEvictionImmediately')
   } catch {
-    notice.value = '캐시 정리 실행에 실패했습니다.'
+    notice.value = t('backup.couldNotCleanUpTheCache')
   } finally {
     runningEvict.value = false
   }
@@ -77,10 +79,10 @@ onMounted(() => {
       <div class="p-4 flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-0.5">
           <div class="font-semibold text-[var(--text-sm)]">
-            SQLite 암호화 백업
+            {{ t('backup.encryptedSqliteBackups') }}
           </div>
           <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            매일 03:00 자동 실행 (최근 14일 보관)
+            {{ t('backup.runsDailyAt0300KeepsTheLast') }}
           </div>
         </div>
         <button
@@ -89,15 +91,15 @@ onMounted(() => {
           class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium disabled:opacity-50"
           @click="handleRunBackup"
         >
-          {{ runningBackup ? '백업 중...' : '지금 백업' }}
+          {{ runningBackup ? t('backup.backingUp') : t('backup.backUpNow') }}
         </button>
       </div>
 
       <div class="p-4 flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-0.5">
-          <div class="font-semibold text-[var(--text-sm)]">로컬 캐시 자동 정리</div>
+          <div class="font-semibold text-[var(--text-sm)]">{{ t('backup.automaticLocalCacheCleanup') }}</div>
           <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            매 1시간 실행
+            {{ t('backup.runsEveryHour') }}
           </div>
         </div>
         <button
@@ -106,25 +108,25 @@ onMounted(() => {
           class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium disabled:opacity-50"
           @click="handleRunEviction"
         >
-          {{ runningEvict ? '정리 중...' : '지금 정리' }}
+          {{ runningEvict ? t('backup.cleaningUp') : t('backup.cleanUpNow') }}
         </button>
       </div>
 
       <div class="p-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="font-semibold text-[var(--text-sm)]">미완료 암호화 파일 정리</div>
-        <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">자동 스케줄 활성</span>
+        <div class="font-semibold text-[var(--text-sm)]">{{ t('backup.cleanUpIncompleteEncryptedFiles') }}</div>
+        <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">{{ t('backup.automaticScheduleEnabled') }}</span>
       </div>
     </div>
 
     <!-- Backup History -->
     <div class="rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] overflow-hidden">
       <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-        <h3 class="text-[var(--text-sm)] font-semibold">최근 DR 암호화 백업 목록</h3>
+        <h3 class="text-[var(--text-sm)] font-semibold">{{ t('backup.recentEncryptedDisasterRecoveryBackups') }}</h3>
         <button
           type="button"
           class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          title="새로고침"
-          aria-label="새로고침"
+          :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
           @click="loadBackups"
         >
           <AppIcon name="refresh" :size="14" />
@@ -140,7 +142,7 @@ onMounted(() => {
           <div class="min-w-0">
             <div class="font-mono-code text-[var(--text-xs)] truncate">{{ item.filename }}</div>
             <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
-              {{ item.createdAt }} · {{ formatMb(item.sizeBytes) }} · {{ item.storageType }}
+              {{ formatDateTime(item.createdAt) }} · {{ formatMb(item.sizeBytes) }} · {{ formatStorageType(item.storageType) }}
             </div>
           </div>
           <span
@@ -159,7 +161,7 @@ onMounted(() => {
                   }
             "
           >
-            {{ item.status }}
+            {{ t(`backup.backupStatus.${item.status}`) }}
           </span>
         </div>
 
@@ -167,7 +169,7 @@ onMounted(() => {
           v-if="!loading && backups.length === 0"
           class="px-4 py-8 text-center text-[var(--muted-foreground)]"
         >
-          생성된 백업 이력이 없습니다. "지금 백업" 버튼으로 첫 스냅샷을 생성해 보세요.
+          {{ t('backup.noBackupsYetSelectBackUpNowTo') }}
         </div>
       </div>
     </div>

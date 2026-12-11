@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 import { browseDirectories } from '@/api/admin'
 import type { DirectoryEntry } from '@/types/models'
@@ -68,7 +69,7 @@ async function loadDirectory(targetPath?: string, allowFallback = false): Promis
       await loadDirectory(undefined, false)
       return
     }
-    errorMessage.value = '폴더 목록을 불러오지 못했습니다.'
+    errorMessage.value = t('directoryPicker.couldNotLoadFolders')
   } finally {
     loading.value = false
   }
@@ -123,10 +124,10 @@ watch(
         <div class="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--border)]">
           <div class="min-w-0">
             <h3 id="directory-picker-title" class="text-[var(--text-sm)] font-semibold">
-              NAS 내부 폴더 선택
+              {{ t('directoryPicker.selectAFolderOnTheNas') }}
             </h3>
             <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)] mt-0.5">
-              Watch 감시 경로로 지정할 서버 내부 디렉터리를 선택하세요.
+              {{ t('directoryPicker.selectAServerDirectoryToWatch') }}
             </p>
           </div>
           <button
@@ -134,7 +135,7 @@ watch(
             class="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)] shrink-0"
             @click="emit('close')"
           >
-            닫기
+            {{ t('common.close') }}
           </button>
         </div>
 
@@ -157,7 +158,7 @@ watch(
               </button>
             </template>
             <span v-if="breadcrumbs.length === 0" class="text-[var(--muted-foreground)]">
-              경로 불러오는 중...
+              {{ t('directoryPicker.loadingPath') }}
             </span>
           </div>
         </div>
@@ -173,7 +174,7 @@ watch(
             class="px-2 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] shrink-0"
             @click="loadDirectory()"
           >
-            루트로 이동
+            {{ t('directoryPicker.goToRoot') }}
           </button>
         </div>
 
@@ -183,7 +184,7 @@ watch(
             v-if="loading"
             class="h-full flex items-center justify-center text-[var(--muted-foreground)]"
           >
-            폴더 목록을 불러오는 중...
+            {{ t('directoryPicker.loadingFolders') }}
           </div>
 
           <template v-else>
@@ -196,7 +197,7 @@ watch(
             >
               <AppIcon name="folder" :size="15" class="text-[var(--muted-foreground)]" />
               <span class="font-medium">..</span>
-              <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">(상위 폴더)</span>
+              <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">{{ t('directoryPicker.parentFolder') }}</span>
             </button>
 
             <!-- Subdirectories -->
@@ -218,13 +219,13 @@ watch(
               v-if="directories.length === 0 && parentPath === null"
               class="h-full flex items-center justify-center text-[var(--muted-foreground)]"
             >
-              표시할 폴더가 없습니다.
+              {{ t('directoryPicker.noFoldersToDisplay') }}
             </div>
             <div
               v-else-if="directories.length === 0"
               class="px-3 py-6 text-center text-[var(--muted-foreground)]"
             >
-              하위 폴더가 없습니다.
+              {{ t('directoryPicker.noSubfolders') }}
             </div>
           </template>
         </div>
@@ -232,7 +233,7 @@ watch(
         <!-- Footer -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
           <div class="min-w-0 flex-1 font-mono-code text-[var(--text-2xs)] text-[var(--muted-foreground)] truncate">
-            선택 경로: <span class="text-[var(--foreground)]">{{ currentPath || '-' }}</span>
+            {{ t('directoryPicker.selectedPath') }} <span class="text-[var(--foreground)]">{{ currentPath || '-' }}</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <button
@@ -240,7 +241,7 @@ watch(
               class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)]"
               @click="emit('close')"
             >
-              취소
+              {{ t('common.cancel') }}
             </button>
             <button
               type="button"
@@ -248,7 +249,7 @@ watch(
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
               @click="handleSelectCurrent"
             >
-              이 폴더 선택
+              {{ t('directoryPicker.selectThisFolder') }}
             </button>
           </div>
         </div>

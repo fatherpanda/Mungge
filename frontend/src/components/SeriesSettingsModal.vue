@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { t } from '@/i18n'
+import { computed, reactive, ref, watch } from 'vue'
+import { Translation } from 'vue-i18n'
 import type { PageEffect, PageSize, ReadDirection, ResolvedReaderSettings } from '@/types/models'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
@@ -21,22 +23,22 @@ const emit = defineEmits<{
   reset: []
 }>()
 
-const DIRECTION_OPTIONS: { value: ReadDirection; label: string }[] = [
-  { value: 'RTL', label: '우→좌 (RTL)' },
-  { value: 'LTR', label: '좌→우 (LTR)' },
-  { value: 'TB', label: '웹툰 (TB)' },
-]
+const directionOptions = computed<{ value: ReadDirection; label: string }[]>(() => [
+  { value: 'RTL', label: t('readerSettings.rtl') },
+  { value: 'LTR', label: t('readerSettings.ltr') },
+  { value: 'TB', label: t('readerSettings.webtoon') },
+])
 
-const PAGE_SIZE_OPTIONS: { value: PageSize; label: string }[] = [
-  { value: 1, label: '1P (단면)' },
-  { value: 2, label: '2P (양면)' },
-]
+const pageSizeOptions = computed<{ value: PageSize; label: string }[]>(() => [
+  { value: 1, label: t('readerSettings.singlePage') },
+  { value: 2, label: t('readerSettings.twoPageSpread') },
+])
 
-const EFFECT_OPTIONS: { value: PageEffect; label: string }[] = [
-  { value: 'slide', label: 'Slide' },
-  { value: 'fade', label: 'Fade' },
-  { value: 'none', label: '없음' },
-]
+const effectOptions = computed<{ value: PageEffect; label: string }[]>(() => [
+  { value: 'slide', label: t('readerSettings.slide') },
+  { value: 'fade', label: t('readerSettings.fade') },
+  { value: 'none', label: t('common.none') },
+])
 
 const form = reactive<{
   readDirection: ReadDirection
@@ -111,7 +113,7 @@ function handleSave(): void {
         <div class="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--border)]">
           <div class="min-w-0">
             <h3 id="series-settings-title" class="text-[var(--text-sm)] font-semibold">
-              시리즈 기본 보기 설정
+              {{ t('seriesSettings.defaultSeriesDisplaySettings') }}
             </h3>
             <p class="text-[var(--muted-foreground)] mt-0.5 truncate">{{ seriesTitle }}</p>
           </div>
@@ -120,7 +122,7 @@ function handleSave(): void {
             class="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)] shrink-0"
             @click="emit('close')"
           >
-            닫기
+            {{ t('common.close') }}
           </button>
         </div>
 
@@ -128,10 +130,10 @@ function handleSave(): void {
         <div class="space-y-3.5">
           <!-- Read Direction -->
           <div class="space-y-1.5">
-            <label class="block text-[var(--muted-foreground)] font-medium">읽기 방향</label>
+            <label class="block text-[var(--muted-foreground)] font-medium">{{ t('readerSettings.readingDirection') }}</label>
             <div class="grid grid-cols-3 gap-2">
               <button
-                v-for="opt in DIRECTION_OPTIONS"
+                v-for="opt in directionOptions"
                 :key="opt.value"
                 type="button"
                 class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -149,10 +151,10 @@ function handleSave(): void {
 
           <!-- Page Size (Hidden in TB mode) -->
           <div v-if="form.readDirection !== 'TB'" class="space-y-1.5">
-            <label class="block text-[var(--muted-foreground)] font-medium">페이지 보기</label>
+            <label class="block text-[var(--muted-foreground)] font-medium">{{ t('seriesSettings.pageView') }}</label>
             <div class="grid grid-cols-2 gap-2">
               <button
-                v-for="opt in PAGE_SIZE_OPTIONS"
+                v-for="opt in pageSizeOptions"
                 :key="opt.value"
                 type="button"
                 class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -172,9 +174,9 @@ function handleSave(): void {
           <div v-else class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <label for="series-webtoon-side-margin" class="text-[var(--muted-foreground)] font-medium">
-                웹툰 좌우 여백
+                {{ t('readerSettings.webtoonSideMargins') }}
               </label>
-              <span class="tabular-nums font-semibold">각 {{ form.webtoonSideMargin }}%</span>
+              <span class="tabular-nums font-semibold">{{ t('readerSettings.sideMarginShort', { webtoonSideMargin: form.webtoonSideMargin }) }}</span>
             </div>
             <input
               id="series-webtoon-side-margin"
@@ -182,17 +184,17 @@ function handleSave(): void {
               type="range"
               min="0"
               max="40"
-              :aria-valuetext="`한쪽당 ${form.webtoonSideMargin}%`"
+              :aria-valuetext="t('readerSettings.sideMarginHelp', { webtoonSideMargin: form.webtoonSideMargin })"
               class="w-full accent-[var(--primary)] cursor-pointer"
             />
           </div>
 
           <!-- Page Effect -->
           <div class="space-y-1.5">
-            <label class="block text-[var(--muted-foreground)] font-medium">페이지 전환 효과</label>
+            <label class="block text-[var(--muted-foreground)] font-medium">{{ t('readerSettings.pageTransitionEffect') }}</label>
             <div class="grid grid-cols-3 gap-2">
               <button
-                v-for="opt in EFFECT_OPTIONS"
+                v-for="opt in effectOptions"
                 :key="opt.value"
                 type="button"
                 class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
@@ -209,12 +211,16 @@ function handleSave(): void {
           </div>
 
           <!-- Scope Hint -->
-          <p
+          <Translation
+            keypath="seriesSettings.twoPageHelp"
+            tag="p"
+            scope="global"
             class="text-[var(--text-2xs)] leading-[var(--leading-normal)] text-[var(--muted-foreground)] bg-[var(--background)] border border-[var(--border)] rounded-[var(--radius-md)] p-2.5"
           >
-            이 설정은 시리즈 내 모든 권에 기본 적용됩니다. 양면 보기 시
-            <strong class="text-[var(--foreground)]">첫 페이지 표지 단독</strong> 여부는 뷰어에서 각 권(책)마다 개별 저장됩니다.
-          </p>
+            <template #setting>
+              <strong class="text-[var(--foreground)]">{{ t('seriesSettings.twoPageHelpSetting') }}</strong>
+            </template>
+          </Translation>
         </div>
 
         <!-- Footer -->
@@ -225,7 +231,7 @@ function handleSave(): void {
             :disabled="saving"
             @click="emit('reset')"
           >
-            상위 기본값으로 초기화
+            {{ t('seriesSettings.resetToInheritedDefaults') }}
           </button>
           <div class="flex items-center gap-2">
             <button
@@ -233,7 +239,7 @@ function handleSave(): void {
               class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)]"
               @click="emit('close')"
             >
-              취소
+              {{ t('common.cancel') }}
             </button>
             <button
               type="button"
@@ -241,7 +247,7 @@ function handleSave(): void {
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
               @click="handleSave"
             >
-              {{ saving ? '저장 중...' : '저장' }}
+              {{ saving ? t('common.saving') : t('common.save') }}
             </button>
           </div>
         </div>

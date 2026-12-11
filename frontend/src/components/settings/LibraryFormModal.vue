@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import DirectoryPickerModal from '@/components/settings/DirectoryPickerModal.vue'
@@ -172,16 +173,16 @@ useModalFocusTrap({
       ref="libraryModalRef"
       role="dialog"
       aria-modal="true"
-      :aria-label="editingLibrary !== null ? '라이브러리 편집' : '새 라이브러리 추가'"
+      :aria-label="editingLibrary !== null ? t('libraryForm.editLibrary') : t('libraryForm.addALibrary')"
       class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
     >
       <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
         <h3 class="text-[var(--text-sm)] font-semibold">
-          {{ editingLibrary !== null ? '라이브러리 편집' : '새 라이브러리 추가' }}
+          {{ editingLibrary !== null ? t('libraryForm.editLibrary') : t('libraryForm.addALibrary') }}
         </h3>
         <button
           type="button"
-          aria-label="닫기"
+          :aria-label="t('common.close')"
           class="w-7 h-7 rounded-[var(--radius-sm)] hover:bg-[var(--card-hover)] flex items-center justify-center text-[var(--muted-foreground)]"
           @click="handleClose"
         >
@@ -192,39 +193,39 @@ useModalFocusTrap({
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="space-y-1">
-            <label for="library-modal-name" class="block text-[var(--muted-foreground)]">라이브러리 이름</label>
+            <label for="library-modal-name" class="block text-[var(--muted-foreground)]">{{ t('libraryForm.libraryName') }}</label>
             <input
               id="library-modal-name"
               v-model="form.name"
               type="text"
               required
-              placeholder="일본 만화"
+              :placeholder="t('libraryForm.libraryNamePlaceholder')"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             />
           </div>
 
           <div class="space-y-1">
-            <label for="library-modal-type" class="block text-[var(--muted-foreground)]">유형</label>
+            <label for="library-modal-type" class="block text-[var(--muted-foreground)]">{{ t('libraryForm.type') }}</label>
             <select
               id="library-modal-type"
               v-model="form.type"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             >
-              <option value="MANGA">만화 (MANGA)</option>
-              <option value="COMIC">코믹스 (COMIC)</option>
-              <option value="WEBTOON">웹툰 (WEBTOON)</option>
+              <option value="MANGA">{{ t('libraryForm.mangaManga') }}</option>
+              <option value="COMIC">{{ t('libraryForm.comicsComic') }}</option>
+              <option value="WEBTOON">{{ t('libraryForm.webtoonWebtoon') }}</option>
             </select>
           </div>
 
           <div class="space-y-1">
-            <label for="library-modal-grouping" class="block text-[var(--muted-foreground)]">분류 방식</label>
+            <label for="library-modal-grouping" class="block text-[var(--muted-foreground)]">{{ t('libraryForm.groupingMethod') }}</label>
             <select
               id="library-modal-grouping"
               v-model="form.groupingMode"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             >
-              <option value="AUTO_SERIES">AUTO_SERIES (자동 시리즈)</option>
-              <option value="MANUAL_FLAT">MANUAL_FLAT (낱권 수동 묶기)</option>
+              <option value="AUTO_SERIES">{{ t('libraryForm.auto_seriesAutomaticSeries') }}</option>
+              <option value="MANUAL_FLAT">{{ t('libraryForm.manual_flatManualGrouping') }}</option>
             </select>
           </div>
         </div>
@@ -232,13 +233,13 @@ useModalFocusTrap({
         <!-- Multi-folder Watch Paths -->
         <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
           <div class="flex items-center justify-between">
-            <label for="library-watch-path-0" class="font-medium text-[var(--foreground)]">폴더 (Watch 경로)</label>
+            <label for="library-watch-path-0" class="font-medium text-[var(--foreground)]">{{ t('libraryForm.foldersWatchPaths') }}</label>
             <button
               type="button"
               class="px-2.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium"
               @click="addFolderSlot"
             >
-              + 폴더 추가
+              {{ t('libraryForm.addFolder') }}
             </button>
           </div>
 
@@ -252,7 +253,7 @@ useModalFocusTrap({
                 :id="`library-watch-path-${index}`"
                 v-model="form.watchPaths[index]"
                 type="text"
-                :aria-label="`Watch 경로 ${index + 1}`"
+                :aria-label="t('libraryForm.watchPathNumber', { pathNumber: index + 1 })"
                 placeholder="/data/test"
                 class="flex-1 min-w-0 h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] font-mono-code"
               />
@@ -261,12 +262,12 @@ useModalFocusTrap({
                 class="h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] font-medium shrink-0"
                 @click="openDirectoryPickerFor(index)"
               >
-                폴더 선택
+                {{ t('libraryForm.selectFolder') }}
               </button>
               <button
                 type="button"
-                title="폴더 제거"
-                aria-label="폴더 제거"
+                :title="t('libraryForm.removeFolder')"
+                :aria-label="t('libraryForm.removeFolder')"
                 class="h-8 w-8 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center shrink-0"
                 @click="removeFolderSlot(index)"
               >
@@ -276,7 +277,7 @@ useModalFocusTrap({
           </div>
 
           <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            하나의 라이브러리에 여러 폴더를 연결할 수 있습니다. (비워두면 자동 감시 안 함)
+            {{ t('libraryForm.aLibraryCanWatchSeveralFoldersLeaveBlank') }}
           </p>
         </div>
 
@@ -289,36 +290,36 @@ useModalFocusTrap({
               class="mt-0.5 accent-[var(--primary)]"
             />
             <span>
-              <span class="block font-medium">클라우드(Google Drive) 암호화 연동</span>
+              <span class="block font-medium">{{ t('libraryForm.encryptedGoogleDriveStorage') }}</span>
               <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-                해제 시 기본 로컬 스토리지(LOCAL)에 저장됩니다.
+                {{ t('libraryForm.whenDisabledFilesAreSavedToLocalStorage') }}
               </span>
             </span>
           </label>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="space-y-1">
-              <label for="library-modal-direction" class="block text-[var(--muted-foreground)]">1차 기본 읽기 방향</label>
+              <label for="library-modal-direction" class="block text-[var(--muted-foreground)]">{{ t('libraryForm.defaultReadingDirection') }}</label>
               <select
                 id="library-modal-direction"
                 v-model="form.defaultReadDirection"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               >
-                <option value="RTL">우→좌 (RTL)</option>
-                <option value="LTR">좌→우 (LTR)</option>
-                <option value="TB">웹툰 세로 스크롤 (TB)</option>
+                <option value="RTL">{{ t('readerSettings.rtl') }}</option>
+                <option value="LTR">{{ t('readerSettings.ltr') }}</option>
+                <option value="TB">{{ t('libraryForm.webtoonVerticalScrollingTb') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label for="library-modal-pagesize" class="block text-[var(--muted-foreground)]">1차 기본 페이지 분할</label>
+              <label for="library-modal-pagesize" class="block text-[var(--muted-foreground)]">{{ t('libraryForm.defaultPageLayout') }}</label>
               <select
                 id="library-modal-pagesize"
                 v-model.number="form.defaultPageSize"
                 :disabled="form.defaultReadDirection === 'TB'"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] disabled:opacity-50"
               >
-                <option :value="1">1P (단면)</option>
-                <option :value="2">2P (양면)</option>
+                <option :value="1">{{ t('readerSettings.singlePage') }}</option>
+                <option :value="2">{{ t('readerSettings.twoPageSpread') }}</option>
               </select>
             </div>
             <div class="flex items-end pb-1">
@@ -328,7 +329,7 @@ useModalFocusTrap({
                   type="checkbox"
                   class="accent-[var(--primary)]"
                 />
-                <span>인제스트 완료 후 원본 삭제</span>
+                <span>{{ t('libraryForm.deleteOriginalsAfterImport') }}</span>
               </label>
             </div>
           </div>
@@ -342,21 +343,21 @@ useModalFocusTrap({
             class="mr-auto rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5 disabled:opacity-50"
             @click="emit('preview-cleanup', getNormalizedWatchPaths())"
           >
-            {{ previewing ? '대상 확인 중…' : '정리 대상 미리보기' }}
+            {{ previewing ? t('libraryForm.checkingFiles') : t('libraryForm.previewFilesToRemove') }}
           </button>
           <button
             type="button"
             class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)]"
             @click="handleClose"
           >
-            취소
+            {{ t('common.cancel') }}
           </button>
           <button
             type="submit"
             :disabled="submitting || previewing"
             class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
           >
-            {{ submitting ? '저장 중...' : '저장' }}
+            {{ submitting ? t('common.saving') : t('common.save') }}
           </button>
         </div>
       </form>

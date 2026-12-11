@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { isAxiosError } from 'axios'
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -80,12 +81,12 @@ async function handleCreateReadingList(): Promise<void> {
     emit('update:readingLists', [created, ...props.readingLists])
     newReadingListName.value = ''
     newReadingListDesc.value = ''
-    emit('feedback', `"${created.name}" 리딩 리스트가 생성되었습니다.`)
+    emit('feedback', t('readingLists.readingListWasCreated', { name: created.name }))
   } catch (err) {
     if (isAxiosError(err) && err.response?.status === 409) {
-      emit('error', '동일한 이름의 리딩 리스트가 이미 존재합니다.')
+      emit('error', t('readingLists.aReadingListWithThatNameAlreadyExists'))
     } else {
-      emit('error', '리딩 리스트 생성에 실패했습니다.')
+      emit('error', t('series.couldNotCreateTheReadingList'))
     }
   }
 }
@@ -128,12 +129,12 @@ async function handleUpdateReadingList(listId: number): Promise<void> {
       }
     }
     cancelEditReadingList()
-    emit('feedback', `"${updated.name}" 리딩 리스트가 수정되었습니다.`)
+    emit('feedback', t('readingLists.readingListWasUpdated', { name: updated.name }))
   } catch (err) {
     if (isAxiosError(err) && err.response?.status === 409) {
-      emit('error', '동일한 이름의 리딩 리스트가 이미 존재합니다.')
+      emit('error', t('readingLists.aReadingListWithThatNameAlreadyExists'))
     } else {
-      emit('error', '리딩 리스트 수정에 실패했습니다.')
+      emit('error', t('readingLists.couldNotUpdateTheReadingList'))
     }
   }
 }
@@ -148,7 +149,7 @@ async function fetchReadingListDetailCached(listId: number, force = false): Prom
     expandedListDetails.value = { ...expandedListDetails.value, [listId]: detail }
     return detail
   } catch {
-    emit('error', '리딩 리스트 상세 항목을 불러오지 못했습니다.')
+    emit('error', t('readingLists.couldNotLoadTheReadingListItems'))
     return null
   } finally {
     loadingListIds.value = { ...loadingListIds.value, [listId]: false }
@@ -170,7 +171,7 @@ async function handleContinueReadingList(list: ReadingListSummary): Promise<void
   if (!detail) return
   const resumeId = detail.resumeChapterId ?? detail.items[0]?.chapter.id
   if (!resumeId) {
-    emit('error', '이어 읽을 수 있는 화가 없습니다.')
+    emit('error', t('readingLists.thereAreNoMoreChaptersToRead'))
     return
   }
   void router.push({
@@ -222,7 +223,7 @@ async function handleMoveReadingListItem(
     expandedListDetails.value = { ...expandedListDetails.value, [listId]: updated }
     syncReadingListSummary(updated)
   } catch {
-    emit('error', '리딩 리스트 항목 순서 변경에 실패했습니다.')
+    emit('error', t('readingLists.couldNotReorderReadingListItems'))
   }
 }
 
@@ -233,7 +234,7 @@ async function handleRemoveReadingListItem(listId: number, chapterId: number): P
     expandedListDetails.value = { ...expandedListDetails.value, [listId]: updated }
     syncReadingListSummary(updated)
   } catch {
-    emit('error', '리딩 리스트 항목 제거에 실패했습니다.')
+    emit('error', t('readingLists.couldNotRemoveTheItemFromTheReading'))
   }
 }
 
@@ -254,22 +255,22 @@ function openReadingListChapter(listId: number, chapterId: number): void {
       <input
         v-model="newReadingListName"
         type="text"
-        aria-label="새 리딩 리스트 이름"
-        placeholder="새 리딩 리스트 이름..."
+        :aria-label="t('readingLists.newReadingListName')"
+        :placeholder="t('readingLists.newReadingListNameEllipsis')"
         class="flex-1 min-w-[180px] h-9 sm:h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
       />
       <input
         v-model="newReadingListDesc"
         type="text"
-        aria-label="새 리딩 리스트 설명"
-        placeholder="설명 (선택)..."
+        :aria-label="t('readingLists.newReadingListDescription')"
+        :placeholder="t('readingLists.descriptionOptional')"
         class="flex-1 min-w-[180px] h-9 sm:h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)]"
       />
       <button
         type="submit"
         class="w-9 h-9 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center shrink-0"
-        title="생성"
-        aria-label="생성"
+        :title="t('common.create')"
+        :aria-label="t('common.create')"
       >
         <AppIcon name="plus" :size="15" />
       </button>
@@ -305,7 +306,7 @@ function openReadingListChapter(listId: number, chapterId: number): void {
               {{ list.description }}
             </div>
             <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
-              {{ list.completedCount }}/{{ list.itemCount }}화 완독
+              {{ t('readingLists.chapterProgress', { completedCount: list.completedCount, itemCount: list.itemCount }) }}
             </div>
           </div>
         </div>
@@ -315,8 +316,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
             type="button"
             :disabled="list.itemCount === 0"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
-            title="이어 읽기"
-            aria-label="이어 읽기"
+            :title="t('readingLists.continueReading')"
+            :aria-label="t('readingLists.continueReading')"
             @click="handleContinueReadingList(list)"
           >
             <AppIcon name="play" :size="13" />
@@ -324,8 +325,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
-            :title="expandedListIds[list.id] ? '접기' : '항목 보기'"
-            :aria-label="expandedListIds[list.id] ? '접기' : '항목 보기'"
+            :title="expandedListIds[list.id] ? t('readingLists.collapse') : t('readingLists.viewItems')"
+            :aria-label="expandedListIds[list.id] ? t('readingLists.collapse') : t('readingLists.viewItems')"
             @click="toggleReadingListExpand(list.id)"
           >
             <AppIcon :name="expandedListIds[list.id] ? 'chevron-up' : 'chevron-down'" :size="14" />
@@ -333,8 +334,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
-            :title="editingListId === list.id ? '취소' : '편집'"
-            :aria-label="editingListId === list.id ? '취소' : '편집'"
+            :title="editingListId === list.id ? t('common.cancel') : t('common.edit')"
+            :aria-label="editingListId === list.id ? t('common.cancel') : t('common.edit')"
             @click="
               editingListId === list.id ? cancelEditReadingList() : startEditReadingList(list)
             "
@@ -344,8 +345,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
           <button
             type="button"
             class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
-            title="삭제"
-            aria-label="삭제"
+            :title="t('common.delete')"
+            :aria-label="t('common.delete')"
             @click="emit('requestDelete', list)"
           >
             <AppIcon name="trash" :size="14" />
@@ -362,22 +363,22 @@ function openReadingListChapter(listId: number, chapterId: number): void {
         <input
           v-model="editListName"
           type="text"
-          aria-label="리딩 리스트 이름"
-          placeholder="리딩 리스트 이름..."
+          :aria-label="t('readingLists.readingListName')"
+          :placeholder="t('readingLists.readingListNameEllipsis')"
           class="flex-1 min-w-[160px] h-9 sm:h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"
         />
         <input
           v-model="editListDesc"
           type="text"
-          aria-label="리딩 리스트 설명"
-          placeholder="설명 (선택)..."
+          :aria-label="t('readingLists.readingListDescription')"
+          :placeholder="t('readingLists.descriptionOptional')"
           class="flex-1 min-w-[160px] h-9 sm:h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"
         />
         <button
           type="submit"
           class="h-8 px-3 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
         >
-          저장
+          {{ t('common.save') }}
         </button>
       </form>
 
@@ -390,7 +391,7 @@ function openReadingListChapter(listId: number, chapterId: number): void {
           v-if="loadingListIds[list.id] && !expandedListDetails[list.id]"
           class="py-3 text-[var(--muted-foreground)]"
         >
-          항목을 불러오는 중입니다...
+          {{ t('readingLists.loadingItems') }}
         </div>
         <div
           v-else-if="
@@ -398,7 +399,7 @@ function openReadingListChapter(listId: number, chapterId: number): void {
           "
           class="py-3 text-[var(--muted-foreground)]"
         >
-          추가된 화가 없습니다.
+          {{ t('readingLists.noChaptersAddedYet') }}
         </div>
         <div
           v-else-if="expandedListDetails[list.id]"
@@ -436,7 +437,7 @@ function openReadingListChapter(listId: number, chapterId: number): void {
                   color: var(--success-foreground);
                 "
               >
-                완독
+                {{ t('readingLists.finished') }}
               </span>
               <span
                 v-else
@@ -449,8 +450,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
                 type="button"
                 :disabled="idx === 0"
                 class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
-                title="위로"
-                aria-label="위로"
+                :title="t('readingLists.moveUp')"
+                :aria-label="t('readingLists.moveUp')"
                 @click="handleMoveReadingListItem(list.id, idx, -1)"
               >
                 <AppIcon name="chevron-up" :size="14" />
@@ -459,8 +460,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
                 type="button"
                 :disabled="idx === expandedListDetails[list.id]!.items.length - 1"
                 class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
-                title="아래로"
-                aria-label="아래로"
+                :title="t('readingLists.moveDown')"
+                :aria-label="t('readingLists.moveDown')"
                 @click="handleMoveReadingListItem(list.id, idx, 1)"
               >
                 <AppIcon name="chevron-down" :size="14" />
@@ -468,8 +469,8 @@ function openReadingListChapter(listId: number, chapterId: number): void {
               <button
                 type="button"
                 class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
-                title="제거"
-                aria-label="제거"
+                :title="t('common.remove')"
+                :aria-label="t('common.remove')"
                 @click="handleRemoveReadingListItem(list.id, item.chapter.id)"
               >
                 <AppIcon name="close" :size="14" />
@@ -484,7 +485,7 @@ function openReadingListChapter(listId: number, chapterId: number): void {
       v-if="!loading && readingLists.length === 0"
       class="p-8 text-center rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]"
     >
-      생성된 리딩 리스트가 없습니다.
+      {{ t('readingLists.noReadingListsYet') }}
     </div>
   </div>
 </template>

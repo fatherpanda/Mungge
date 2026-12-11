@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
@@ -60,10 +61,10 @@ async function handleEvictCache(mode: 'normal' | 'all'): Promise<void> {
   notice.value = null
   try {
     await evictCache(mode)
-    notice.value = mode === 'all' ? '로컬 캐시 전체 비우기가 완료되었습니다.' : '만료 캐시 정리가 완료되었습니다.'
+    notice.value = mode === 'all' ? t('cloud.clearedTheLocalCache') : t('cloud.clearedTheExpiredCacheEntries')
     await loadAll(true)
   } catch {
-    notice.value = '캐시 정리에 실패했습니다.'
+    notice.value = t('cloud.couldNotCleanUpTheCache')
   } finally {
     evicting.value = false
   }
@@ -76,9 +77,9 @@ async function confirmEvictAllCache(): Promise<void> {
 
 onMounted(() => {
   if (route.query.gdrive === 'connected') {
-    notice.value = 'Google Drive OAuth2 연결이 완료되었습니다.'
+    notice.value = t('cloud.connectedToGoogleDriveThroughOauth2')
   } else if (route.query.gdrive === 'error') {
-    notice.value = 'Google Drive OAuth2 연결 중 오류가 발생했습니다.'
+    notice.value = t('cloud.couldNotConnectToGoogleDriveThroughOauth2')
   }
   void loadAll(Boolean(notice.value))
 })
@@ -108,9 +109,9 @@ onMounted(() => {
       <div class="lg:col-span-5 p-4 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-[var(--text-sm)] font-semibold">로컬 복호화 캐시 (Hot SSD)</h2>
+            <h2 class="text-[var(--text-sm)] font-semibold">{{ t('cloud.localDecryptedCacheHotSsd') }}</h2>
             <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)] mt-0.5">
-              완독 24h / TTL {{ cache?.ttlDays ?? 7 }}일 / High Watermark {{ cache?.highWatermarkPercent ?? 90 }}%
+              {{ t('cloud.cachePolicy', { ttlDays: cache?.ttlDays ?? 7, highWatermarkPercent: cache?.highWatermarkPercent ?? 90 }) }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -120,7 +121,7 @@ onMounted(() => {
               class="text-[var(--link)] hover:text-[var(--link-hover)] disabled:opacity-50"
               @click="handleEvictCache('normal')"
             >
-              지금 정리
+              {{ t('backup.cleanUpNow') }}
             </button>
             <button
               type="button"
@@ -128,7 +129,7 @@ onMounted(() => {
               class="text-[var(--danger-foreground)] hover:underline disabled:opacity-50"
               @click="showEvictAllConfirm = true"
             >
-              전체 비우기
+              {{ t('cloud.clearAll') }}
             </button>
           </div>
         </div>
@@ -138,7 +139,7 @@ onMounted(() => {
             {{ formatGb(cache?.usedBytes) }}
           </span>
           <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
-            / {{ formatGb(cache?.maxBytes) }} ({{ cacheUsagePercent }}%) · {{ cache?.cachedChapterCount ?? 0 }}권
+            {{ t('cloud.cacheUsage', { maxSize: formatGb(cache?.maxBytes), cacheUsagePercent, chapterCount: cache?.cachedChapterCount ?? 0 }, cache?.cachedChapterCount ?? 0) }}
           </span>
         </div>
 
@@ -157,12 +158,12 @@ onMounted(() => {
     <!-- Watch Folder 2-Phase Ingest Queue -->
     <div class="rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] overflow-hidden">
       <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-        <h3 class="text-[var(--text-sm)] font-semibold">Watch 폴더 2-Phase 인제스트 큐</h3>
+        <h3 class="text-[var(--text-sm)] font-semibold">{{ t('cloud.twoPhaseWatchFolderImportQueue') }}</h3>
         <button
           type="button"
           class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          title="새로고침"
-          aria-label="새로고침"
+          :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
           @click="loadAll()"
         >
           <AppIcon name="refresh" :size="14" />
@@ -173,10 +174,10 @@ onMounted(() => {
         <table class="w-full text-left border-collapse">
           <thead>
             <tr class="border-b border-[var(--border)] text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-              <th class="px-4 py-2 font-semibold">원본 파일명</th>
-              <th class="px-4 py-2 font-semibold">암호화 파일명</th>
-              <th class="px-4 py-2 font-semibold">단계</th>
-              <th class="px-4 py-2 font-semibold text-right">진행률</th>
+              <th class="px-4 py-2 font-semibold">{{ t('cloud.originalFilename') }}</th>
+              <th class="px-4 py-2 font-semibold">{{ t('cloud.encryptedFilename') }}</th>
+              <th class="px-4 py-2 font-semibold">{{ t('cloud.stage') }}</th>
+              <th class="px-4 py-2 font-semibold text-right">{{ t('common.progress') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--card-border)]">
@@ -208,7 +209,7 @@ onMounted(() => {
                           }
                   "
                 >
-                  {{ job.status }}
+                  {{ t(`cloud.ingestStatus.${job.status}`) }}
                 </span>
               </td>
               <td class="px-4 py-2.5 text-right font-mono-code tabular-nums">
@@ -217,7 +218,7 @@ onMounted(() => {
             </tr>
             <tr v-if="!loading && jobs.length === 0">
               <td colspan="4" class="px-4 py-8 text-center text-[var(--muted-foreground)]">
-                진행 중이거나 최근 처리된 인제스트 작업이 없습니다.
+                {{ t('cloud.noActiveOrRecentlyCompletedImportJobs') }}
               </td>
             </tr>
           </tbody>
@@ -227,9 +228,9 @@ onMounted(() => {
 
     <ConfirmModal
       :open="showEvictAllConfirm"
-      title="로컬 캐시 전체 비우기"
-      message="로컬 복호화 캐시를 모두 비우시겠습니까?"
-      confirm-label="전체 비우기"
+      :title="t('cloud.clearTheLocalCache')"
+      :message="t('cloud.clearTheEntireLocalDecryptedCache')"
+      :confirm-label="t('cloud.clearAll')"
       :danger="true"
       :loading="evicting"
       @confirm="confirmEvictAllCache"

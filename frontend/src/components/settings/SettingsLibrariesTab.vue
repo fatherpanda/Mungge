@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { previewSourceCleanup } from '@/api/library'
 import { useLibraryStore } from '@/stores/library'
@@ -39,10 +40,10 @@ const scanReports = ref<{
   report?: LibraryScanReport
   error?: string
 }[]>([])
-const cleanupSections = [
-  { status: 'READY', label: '바로 정리할 수 있는 원본' },
-  { status: 'AFTER_INGEST', label: '등록에 성공하면 정리할 원본' },
-] as const
+const cleanupSections = computed(() => [
+  { status: 'READY', label: t('libraryAdmin.originalFilesReadyForCleanup') },
+  { status: 'AFTER_INGEST', label: t('libraryAdmin.originalFilesToRemoveAfterASuccessfulImport') },
+] as const)
 
 const allSelected = computed(
   () =>
@@ -62,24 +63,24 @@ function getLibraryFolders(lib: Library): string[] {
 }
 
 function formatLibraryType(type: LibraryType): string {
-  if (type === 'MANGA') return '만화'
-  if (type === 'COMIC') return '코믹스'
-  if (type === 'WEBTOON') return '웹툰'
+  if (type === 'MANGA') return t('libraryAdmin.manga')
+  if (type === 'COMIC') return t('libraryAdmin.comics')
+  if (type === 'WEBTOON') return t('libraryAdmin.webtoon')
   return type
 }
 
 function formatRelativeTime(isoString?: string | null): string {
-  if (!isoString) return '스캔 안 됨'
+  if (!isoString) return t('libraryAdmin.notScanned')
   const date = new Date(isoString)
-  if (Number.isNaN(date.getTime())) return '스캔 안 됨'
+  if (Number.isNaN(date.getTime())) return t('libraryAdmin.notScanned')
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
-  if (diffSec < 60) return '방금 전'
+  if (diffSec < 60) return t('libraryAdmin.justNow')
   const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}분 전`
+  if (diffMin < 60) return t('libraryAdmin.minutesAgo', { diffMin })
   const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return `${diffHour}시간 전`
+  if (diffHour < 24) return t('libraryAdmin.hoursAgo', { diffHour })
   const diffDay = Math.floor(diffHour / 24)
-  return `${diffDay}일 전`
+  return t('libraryAdmin.daysAgo', { diffDay }, diffDay)
 }
 
 function toggleSelectAll(): void {
@@ -123,7 +124,7 @@ async function showCleanupPreview(paths: string[], pendingSave?: LibraryUpsertPa
     const targets = await previewSourceCleanup(editingLibrary.value?.id ?? null, pendingSave?.watchPaths ?? paths)
     cleanupPreview.value = { targets, pendingSave }
   } catch {
-    modalFeedback.value = '정리 대상을 불러오지 못했습니다. 감시 폴더 경로를 확인해 주세요.'
+    modalFeedback.value = t('libraryAdmin.couldNotLoadTheCleanupPreviewCheckThe')
   } finally {
     previewing.value = false
   }
@@ -157,28 +158,28 @@ async function persistLibrary(payload: LibraryUpsertPayload): Promise<void> {
       await libraryStore.updateLibrary(editingLibrary.value.id, payload)
       feedback.value =
         payload.defaultStorageType === 'GDRIVE_ENC'
-          ? '라이브러리가 수정되었습니다. 미연동 파일의 Google Drive 암호화 업로드가 백그라운드에서 시작됩니다.'
-          : '라이브러리가 수정되었습니다.'
+          ? t('libraryAdmin.libraryUpdatedUnlinkedFilesWillBeEncryptedAnd')
+          : t('libraryAdmin.libraryUpdated')
     } else {
       await libraryStore.createLibrary(payload)
-      feedback.value = '새 라이브러리가 추가되었습니다.'
+      feedback.value = t('libraryAdmin.libraryAdded')
     }
     cleanupPreview.value = null
     showModal.value = false
   } catch {
     cleanupPreview.value = null
-    modalFeedback.value = '라이브러리 저장에 실패했습니다.'
+    modalFeedback.value = t('libraryAdmin.couldNotSaveTheLibrary')
   } finally {
     submitting.value = false
   }
 }
 
 async function scanOne(id: number): Promise<(typeof scanReports.value)[number]> {
-  const name = libraryStore.libraries.find(lib => lib.id === id)?.name ?? `라이브러리 ${id}`
+  const name = libraryStore.libraries.find(lib => lib.id === id)?.name ?? t('libraryAdmin.libraryWithId', { id })
   try {
     return { id, name, report: await libraryStore.triggerScan(id) }
   } catch {
-    return { id, name, error: '스캔 결과를 가져오지 못했습니다.' }
+    return { id, name, error: t('libraryAdmin.couldNotLoadScanResults') }
   }
 }
 
@@ -196,7 +197,7 @@ async function handleScan(id: number): Promise<void> {
 
 function handleDelete(lib: Library): void {
   deleteRemoteFiles.value = false
-  deleteConfirmTitle.value = `"${lib.name}" 라이브러리를 삭제하시겠습니까?`
+  deleteConfirmTitle.value = t('libraryAdmin.deleteTheLibrary', { name: lib.name })
   deleteTargetIds.value = [lib.id]
 }
 
@@ -221,7 +222,7 @@ function handleBulkDelete(): void {
   showBulkMenu.value = false
   if (selectedIds.value.length === 0) return
   deleteRemoteFiles.value = false
-  deleteConfirmTitle.value = `선택한 ${selectedIds.value.length}개의 라이브러리를 삭제하시겠습니까?`
+  deleteConfirmTitle.value = t('libraryAdmin.deleteTheSelectedLibraries', { length: selectedIds.value.length }, selectedIds.value.length)
   deleteTargetIds.value = [...selectedIds.value]
 }
 
@@ -236,11 +237,11 @@ async function confirmDeleteLibraries(): Promise<void> {
     }
     feedback.value =
       deleteTargetIds.value.length > 1
-        ? '선택한 라이브러리가 삭제되었습니다.'
-        : '라이브러리가 삭제되었습니다.'
+        ? t('libraryAdmin.theSelectedLibrariesWereDeleted')
+        : t('libraryAdmin.libraryDeleted')
     deleteTargetIds.value = null
   } catch {
-    feedback.value = '라이브러리 삭제에 실패했습니다.'
+    feedback.value = t('libraryAdmin.couldNotDeleteTheLibrary')
   } finally {
     deletingLibraries.value = false
   }
@@ -290,7 +291,7 @@ onUnmounted(() => {
   <div class="space-y-4 text-[var(--text-xs)]">
     <!-- Kavita-style Header -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-[var(--text-base)] font-semibold">라이브러리</h2>
+      <h2 class="text-[var(--text-base)] font-semibold">{{ t('common.libraries') }}</h2>
 
       <div class="flex items-center gap-2">
         <!-- Bulk Actions Dropdown -->
@@ -301,7 +302,7 @@ onUnmounted(() => {
             class="h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--primary-border)] bg-[var(--card)] hover:bg-[var(--card-hover)] font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
             @click="showBulkMenu = !showBulkMenu"
           >
-            <span>{{ bulkRunning ? '처리 중...' : '일괄 작업' }}</span>
+            <span>{{ bulkRunning ? t('common.working') : t('libraryAdmin.bulkActions') }}</span>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5">
               <path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" />
             </svg>
@@ -317,14 +318,14 @@ onUnmounted(() => {
               class="w-full px-3 py-1.5 text-left hover:bg-[var(--card-hover)] disabled:opacity-40"
               @click="handleBulkScan(selectedIds)"
             >
-              선택 항목 스캔 ({{ selectedIds.length }})
+              {{ t('libraryAdmin.scanSelected', { length: selectedIds.length }) }}
             </button>
             <button
               type="button"
               class="w-full px-3 py-1.5 text-left hover:bg-[var(--card-hover)]"
               @click="handleBulkScan(libraryStore.libraries.map((l) => l.id))"
             >
-              전체 라이브러리 스캔
+              {{ t('libraryAdmin.scanAllLibraries') }}
             </button>
             <div class="my-1 border-t border-[var(--card-border)]" />
             <button
@@ -333,7 +334,7 @@ onUnmounted(() => {
               class="w-full px-3 py-1.5 text-left text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] disabled:opacity-40"
               @click="handleBulkDelete"
             >
-              선택 항목 삭제 ({{ selectedIds.length }})
+              {{ t('libraryAdmin.deleteSelected', { length: selectedIds.length }) }}
             </button>
           </div>
         </div>
@@ -343,7 +344,7 @@ onUnmounted(() => {
           class="h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--primary-border)] bg-[var(--card)] hover:bg-[var(--primary-subtle)] text-[var(--foreground)] font-medium inline-flex items-center gap-1"
           @click="openCreateModal"
         >
-          <span>+ 라이브러리 추가</span>
+          <span>{{ t('libraryAdmin.addLibrary') }}</span>
         </button>
       </div>
     </div>
@@ -374,14 +375,14 @@ onUnmounted(() => {
                   class="w-4 h-4 rounded accent-[var(--primary)]"
                   @change="toggleSelectAll"
                 />
-                <span>모두 선택</span>
+                <span>{{ t('libraryAdmin.selectAll') }}</span>
               </label>
             </th>
-            <th class="py-3 px-4">이름</th>
-            <th class="py-3 px-4">유형</th>
-            <th class="py-3 px-4">폴더</th>
-            <th class="py-3 px-4">마지막 스캔</th>
-            <th class="py-3 px-4 text-right">작업</th>
+            <th class="py-3 px-4">{{ t('common.name') }}</th>
+            <th class="py-3 px-4">{{ t('libraryForm.type') }}</th>
+            <th class="py-3 px-4">{{ t('libraryAdmin.folders') }}</th>
+            <th class="py-3 px-4">{{ t('libraryAdmin.lastScan') }}</th>
+            <th class="py-3 px-4 text-right">{{ t('libraryAdmin.actions') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-[var(--card-border)]">
@@ -394,7 +395,7 @@ onUnmounted(() => {
               <input
                 type="checkbox"
                 :checked="selectedIds.includes(lib.id)"
-                :aria-label="`${lib.name} 선택`"
+                :aria-label="t('libraryAdmin.selectLibrary', { name: lib.name })"
                 class="w-4 h-4 rounded accent-[var(--primary)]"
                 @change="toggleSelect(lib.id)"
               />
@@ -413,7 +414,7 @@ onUnmounted(() => {
             </td>
             <td
               class="py-3 px-4 tabular-nums"
-              :title="getLibraryFolders(lib).join('\n') || '미지정'"
+              :title="getLibraryFolders(lib).join('\n') || t('metadata.unspecified')"
             >
               {{ getLibraryFolders(lib).length }}
             </td>
@@ -425,8 +426,8 @@ onUnmounted(() => {
                 <button
                   type="button"
                   :disabled="scanningId !== null || bulkRunning"
-                  title="라이브러리 스캔"
-                  aria-label="라이브러리 스캔"
+                  :title="t('libraryAdmin.scanLibrary')"
+                  :aria-label="t('libraryAdmin.scanLibrary')"
                   class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-50"
                   @click="handleScan(lib.id)"
                 >
@@ -434,8 +435,8 @@ onUnmounted(() => {
                 </button>
                 <button
                   type="button"
-                  title="라이브러리 삭제"
-                  aria-label="라이브러리 삭제"
+                  :title="t('libraryAdmin.deleteLibrary')"
+                  :aria-label="t('libraryAdmin.deleteLibrary')"
                   class="w-7 h-7 rounded-[var(--radius-sm)] bg-[#dc2626] hover:bg-[#b91c1c] text-white inline-flex items-center justify-center"
                   @click="handleDelete(lib)"
                 >
@@ -443,8 +444,8 @@ onUnmounted(() => {
                 </button>
                 <button
                   type="button"
-                  title="라이브러리 편집"
-                  aria-label="라이브러리 편집"
+                  :title="t('libraryForm.editLibrary')"
+                  :aria-label="t('libraryForm.editLibrary')"
                   class="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center"
                   @click="openEditModal(lib)"
                 >
@@ -456,14 +457,14 @@ onUnmounted(() => {
 
           <tr v-if="libraryStore.libraries.length === 0">
             <td colspan="6" class="py-8 px-4 text-center text-[var(--muted-foreground)]">
-              등록된 라이브러리가 없습니다. 상단의 "+ 라이브러리 추가" 버튼으로 첫 라이브러리를 만들어 보세요.
+              {{ t('libraryAdmin.noLibrariesYetSelectAddLibraryAboveTo') }}
             </td>
           </tr>
         </tbody>
         <tfoot>
           <tr class="border-t border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--muted-foreground)]">
             <td colspan="6" class="py-2.5 px-4">
-              총 {{ libraryStore.libraries.length }}개
+              {{ t('libraryAdmin.fileCount', { length: libraryStore.libraries.length }) }}
             </td>
           </tr>
         </tfoot>
@@ -494,9 +495,9 @@ onUnmounted(() => {
         aria-labelledby="cleanup-preview-title"
         class="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-5 shadow-[var(--shadow-modal)] space-y-4"
       >
-        <h2 id="cleanup-preview-title" class="text-[var(--text-sm)] font-semibold">원본 정리 대상</h2>
-        <p class="text-[var(--muted-foreground)]">현재 감시 폴더에 있는 파일을 기준으로 표시합니다.</p>
-        <p v-if="cleanupPreview.targets.length === 0">정리할 원본 파일이 없습니다.</p>
+        <h2 id="cleanup-preview-title" class="text-[var(--text-sm)] font-semibold">{{ t('libraryAdmin.originalFilesToRemove') }}</h2>
+        <p class="text-[var(--muted-foreground)]">{{ t('libraryAdmin.basedOnTheFilesCurrentlyInTheWatched') }}</p>
+        <p v-if="cleanupPreview.targets.length === 0">{{ t('libraryAdmin.noOriginalFilesToRemove') }}</p>
         <section v-for="group in cleanupSections" :key="group.status" class="space-y-1.5">
           <template v-if="cleanupPreview.targets.some(target => target.status === group.status)">
             <h3 class="font-semibold">{{ group.label }}</h3>
@@ -510,7 +511,7 @@ onUnmounted(() => {
         </section>
         <div class="flex justify-end gap-2 border-t border-[var(--border)] pt-3">
           <button type="button" :disabled="submitting" class="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5" @click="cleanupPreview = null">
-            {{ cleanupPreview.pendingSave ? '돌아가기' : '닫기' }}
+            {{ cleanupPreview.pendingSave ? t('libraryAdmin.goBack') : t('common.close') }}
           </button>
           <button
             v-if="cleanupPreview.pendingSave"
@@ -519,7 +520,7 @@ onUnmounted(() => {
             class="rounded-[var(--radius-sm)] bg-[var(--primary)] px-3 py-1.5 font-semibold text-[var(--primary-foreground)] disabled:opacity-50"
             @click="confirmCleanupSettings"
           >
-            {{ submitting ? '저장 중…' : '이 설정으로 저장' }}
+            {{ submitting ? t('common.savingEllipsis') : t('libraryAdmin.saveTheseSettings') }}
           </button>
         </div>
       </div>
@@ -537,31 +538,31 @@ onUnmounted(() => {
         aria-labelledby="scan-report-title"
         class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-5 shadow-[var(--shadow-modal)] space-y-4"
       >
-        <h2 id="scan-report-title" class="text-[var(--text-sm)] font-semibold">서재 스캔 결과</h2>
+        <h2 id="scan-report-title" class="text-[var(--text-sm)] font-semibold">{{ t('libraryAdmin.libraryScanResults') }}</h2>
         <section v-for="entry in scanReports" :key="entry.id" class="space-y-3 rounded-[var(--radius-sm)] border border-[var(--border)] p-3">
           <h3 class="font-semibold">{{ entry.name }}</h3>
           <p v-if="entry.error" role="alert" class="text-[var(--danger)]">{{ entry.error }}</p>
           <template v-if="entry.report">
             <p class="text-[var(--muted-foreground)]">
-              새 작품 {{ entry.report.newSeriesCount }}개 · 새 회차 {{ entry.report.registered.length }}개 · 중복 {{ entry.report.duplicates.length }}개 · 실패 {{ entry.report.failures.length }}개
+              {{ t('libraryAdmin.scanSummary', { newSeriesCount: entry.report.newSeriesCount, newChapterCount: entry.report.registered.length, duplicateCount: entry.report.duplicates.length, failureCount: entry.report.failures.length }) }}
             </p>
             <ul v-if="entry.report.registered.length > 0" class="divide-y divide-[var(--border)]">
               <li v-for="item in entry.report.registered" :key="item.chapterId" class="py-2">
                 <div class="font-medium break-all">
                   {{ item.seriesTitle }} · {{ item.chapterTitle }}
-                  <span v-if="item.newSeries" class="ml-1 text-[var(--link)]">새 작품</span>
+                  <span v-if="item.newSeries" class="ml-1 text-[var(--link)]">{{ t('libraryAdmin.newTitles') }}</span>
                 </div>
                 <div class="break-all text-[var(--muted-foreground)]">{{ item.sourcePath }}</div>
               </li>
             </ul>
             <details v-if="entry.report.duplicates.length > 0" open>
-              <summary class="cursor-pointer font-medium">중복으로 건너뛴 파일</summary>
+              <summary class="cursor-pointer font-medium">{{ t('libraryAdmin.duplicateFilesSkipped') }}</summary>
               <ul class="space-y-1 pl-4 pt-1 text-[var(--muted-foreground)]">
                 <li v-for="item in entry.report.duplicates" :key="item.sourcePath" class="break-all">{{ item.sourcePath }}</li>
               </ul>
             </details>
             <details v-if="entry.report.failures.length > 0" open>
-              <summary class="cursor-pointer font-medium text-[var(--danger)]">실패한 항목</summary>
+              <summary class="cursor-pointer font-medium text-[var(--danger)]">{{ t('libraryAdmin.failedItems') }}</summary>
               <ul class="space-y-1 pl-4 pt-1">
                 <li v-for="item in entry.report.failures" :key="item.sourcePath" class="break-all">
                   <div>{{ item.sourcePath }}</div>
@@ -572,7 +573,7 @@ onUnmounted(() => {
           </template>
         </section>
         <div class="flex justify-end border-t border-[var(--border)] pt-3">
-          <button type="button" class="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5" @click="scanReports = []">닫기</button>
+          <button type="button" class="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-1.5" @click="scanReports = []">{{ t('common.close') }}</button>
         </div>
       </div>
     </div>
@@ -587,7 +588,7 @@ onUnmounted(() => {
         ref="deleteModalRef"
         role="dialog"
         aria-modal="true"
-        aria-label="라이브러리 삭제 확인"
+        :aria-label="t('libraryAdmin.confirmLibraryDeletion')"
         class="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="font-semibold text-[var(--text-sm)]">{{ deleteConfirmTitle }}</div>
@@ -599,9 +600,9 @@ onUnmounted(() => {
             class="mt-0.5 accent-[#dc2626]"
           />
           <span>
-            <span class="block font-medium text-[var(--foreground)]">Google Drive에 백업된 암호화 파일도 함께 삭제</span>
+            <span class="block font-medium text-[var(--foreground)]">{{ t('series.alsoDeleteTheEncryptedBackupOnGoogleDrive') }}</span>
             <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-              체크 해제 시 원격 Drive 백업 파일은 보존됩니다.
+              {{ t('series.clearThisOptionToKeepTheBackupOn') }}
             </span>
           </span>
         </label>
@@ -613,7 +614,7 @@ onUnmounted(() => {
             class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)]"
             @click="deleteTargetIds = null"
           >
-            취소
+            {{ t('common.cancel') }}
           </button>
           <button
             type="button"
@@ -621,7 +622,7 @@ onUnmounted(() => {
             class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[#dc2626] hover:bg-[#b91c1c] text-white font-semibold disabled:opacity-50"
             @click="confirmDeleteLibraries"
           >
-            {{ deletingLibraries ? '삭제 중...' : '삭제' }}
+            {{ deletingLibraries ? t('libraryAdmin.deleting') : t('common.delete') }}
           </button>
         </div>
       </div>

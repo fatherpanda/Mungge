@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SeriesSettingsModal from '@/components/SeriesSettingsModal.vue'
@@ -83,15 +84,15 @@ let detailRequestSeq = 0
 const readingListTargetLabel = computed(() => {
   if (!readingListTarget.value || !series.value) return ''
   return readingListTarget.value.type === 'series'
-    ? `${series.value.title} (전체 화)`
+    ? t('series.allChaptersTitle', { title: series.value.title })
     : readingListTarget.value.chapter.title
 })
 
 const deleteModalTitle = computed(() => {
   if (!deleteTarget.value || !series.value) return ''
   return deleteTarget.value.type === 'series'
-    ? `"${series.value.title}" 작품을 삭제하시겠습니까?`
-    : `"${deleteTarget.value.chapter.title}" 챕터를 삭제하시겠습니까?`
+    ? t('series.confirmTitleDeletion', { title: series.value.title })
+    : t('series.confirmChapterDeletion', { title: deleteTarget.value.chapter.title })
 })
 
 const seriesId = computed(() => Number(route.params.id))
@@ -99,7 +100,7 @@ const seriesId = computed(() => Number(route.params.id))
 const settingsSummary = computed(() => {
   const dir = seriesSettings.value.readDirection ?? 'RTL'
   if (dir === 'TB') {
-    return `TB · 좌우 여백 ${seriesSettings.value.webtoonSideMargin ?? 0}%`
+    return t('series.webtoonSummary', { sideMargin: seriesSettings.value.webtoonSideMargin ?? 0 })
   }
   const ps = seriesSettings.value.pageSize ?? 2
   return `${dir} · ${ps}P`
@@ -117,11 +118,11 @@ const resumeChapter = computed<Chapter | null>(() => {
 
 const groupedVolumes = computed(() => {
   if (volumes.value.length === 0) {
-    return [{ id: 0, name: '전체 권 / 화', chapters: chapters.value }]
+    return [{ id: 0, name: t('series.allVolumesChapters'), chapters: chapters.value }]
   }
   return volumes.value.map((vol) => ({
     id: vol.id,
-    name: vol.name || `${vol.volumeNumber}권`,
+    name: vol.name || t('series.volumeNumber', { volumeNumber: vol.volumeNumber }),
     chapters: chapters.value.filter((ch) => ch.volumeId === vol.id),
   }))
 })
@@ -148,17 +149,17 @@ const allSeriesChaptersCompleted = computed(
 
 const estimatedReadTime = computed(() => {
   const pages = series.value?.totalPages ?? 0
-  if (pages <= 0) return '1분 미만'
+  if (pages <= 0) return t('series.lessThanMinute')
   const totalMinutes = Math.max(1, Math.round(pages / 3))
-  if (totalMinutes < 60) return `${totalMinutes}분`
+  if (totalMinutes < 60) return t('series.minutes', { totalMinutes })
   const hours = Math.round(totalMinutes / 60)
-  return `${hours}시간`
+  return t('series.hours', { hours })
 })
 
 function formatPublicationStatus(status?: PublicationStatus): string {
-  if (status === 'ONGOING') return '연재중'
-  if (status === 'COMPLETED') return '완결'
-  if (status === 'HIATUS') return '휴재'
+  if (status === 'ONGOING') return t('metadata.ongoing')
+  if (status === 'COMPLETED') return t('metadata.completed')
+  if (status === 'HIATUS') return t('metadata.hiatus')
   return status || '-'
 }
 
@@ -227,10 +228,10 @@ async function toggleSeriesRead(): Promise<void> {
       : await markSeriesRead(series.value.id)
     await loadDetail(true)
     noticeMessage.value = markingUnread
-      ? `시리즈 전체(${res.updatedCount}개 화)를 안 읽음 처리했습니다.`
-      : `시리즈 전체(${res.updatedCount}개 화)를 읽음 처리했습니다.`
+      ? t('series.markedTheWholeSeriesAsUnreadChapters', { updatedCount: res.updatedCount }, res.updatedCount)
+      : t('series.markedTheWholeSeriesAsReadChapters', { updatedCount: res.updatedCount }, res.updatedCount)
   } catch {
-    errorMessage.value = '시리즈 읽음 상태 변경에 실패했습니다.'
+    errorMessage.value = t('series.couldNotChangeTheSeriesReadingStatus')
   } finally {
     batchReadBusy.value = false
   }
@@ -247,10 +248,10 @@ async function toggleVolumeRead(volumeId: number, volChapters: Chapter[]): Promi
       : await markVolumeRead(volumeId)
     await loadDetail(true)
     noticeMessage.value = markingUnread
-      ? `선택한 볼륨(${res.updatedCount}개 화)을 안 읽음 처리했습니다.`
-      : `선택한 볼륨(${res.updatedCount}개 화)을 읽음 처리했습니다.`
+      ? t('series.markedTheSelectedVolumeAsUnreadChapters', { updatedCount: res.updatedCount }, res.updatedCount)
+      : t('series.markedTheSelectedVolumeAsReadChapters', { updatedCount: res.updatedCount }, res.updatedCount)
   } catch {
-    errorMessage.value = '볼륨 읽음 상태 변경에 실패했습니다.'
+    errorMessage.value = t('series.couldNotChangeTheVolumeReadingStatus')
   } finally {
     busyVolumeId.value = null
   }
@@ -269,10 +270,10 @@ async function toggleChapterRead(chapter: Chapter): Promise<void> {
     }
     await loadDetail(true)
     noticeMessage.value = markingUnread
-      ? `"${chapter.title}"을(를) 안 읽음 처리했습니다.`
-      : `"${chapter.title}"을(를) 읽음 처리했습니다.`
+      ? t('series.markedAsUnread', { title: chapter.title })
+      : t('series.markedAsRead', { title: chapter.title })
   } catch {
-    errorMessage.value = '챕터 읽음 상태 변경에 실패했습니다.'
+    errorMessage.value = t('series.couldNotChangeTheChapterReadingStatus')
   } finally {
     busyChapterId.value = null
   }
@@ -285,9 +286,9 @@ async function handleMarkPreviousRead(chapter: Chapter): Promise<void> {
   try {
     const res = await markPreviousChaptersRead(chapter.id)
     await loadDetail(true)
-    noticeMessage.value = `"${chapter.title}"까지 총 ${res.updatedCount}개 화를 읽음 처리했습니다.`
+    noticeMessage.value = t('series.markedChaptersThroughAsRead', { title: chapter.title, updatedCount: res.updatedCount }, res.updatedCount)
   } catch {
-    errorMessage.value = '이전 화 일괄 읽음 처리에 실패했습니다.'
+    errorMessage.value = t('series.couldNotMarkEarlierChaptersAsRead')
   } finally {
     busyChapterId.value = null
   }
@@ -393,10 +394,10 @@ async function toggleChapterPin(chapter: Chapter): Promise<void> {
       ch.id === chapter.id ? { ...ch, ...updated } : ch,
     )
     noticeMessage.value = nextPinned
-      ? `"${chapter.title}" 파일을 로컬 하드에 영구 보관하도록 설정했습니다.`
-      : `"${chapter.title}" 영구 보관을 해제했습니다. (일반 캐시 정책 적용)`
+      ? t('series.pinnedForPermanentOfflineAccess', { title: chapter.title })
+      : t('series.unpinnedTheRegularCachePolicyNowApplies', { title: chapter.title })
   } catch {
-    errorMessage.value = '로컬 보관 상태 변경에 실패했습니다.'
+    errorMessage.value = t('series.couldNotChangeOfflineStorageSettings')
   } finally {
     pinDownloadPolling.stop()
     pinDownloadPolling.reset()
@@ -405,9 +406,9 @@ async function toggleChapterPin(chapter: Chapter): Promise<void> {
 }
 
 function getHardIconTitle(chapter: Chapter): string {
-  if (chapter.isPinned) return '로컬 영구 보관 중 (클릭하여 해제)'
-  if (chapter.isCached) return '임시 캐시됨 (클릭하여 하드에 영구 보관)'
-  return '클라우드 전용 (클릭하여 하드에 영구 다운로드)'
+  if (chapter.isPinned) return t('series.pinnedForOfflineAccessClickToUnpin')
+  if (chapter.isCached) return t('series.temporarilyCachedClickToKeepOffline')
+  return t('series.cloudOnlyClickToDownloadAndKeepOffline')
 }
 
 async function loadDetail(silent = false): Promise<void> {
@@ -433,7 +434,7 @@ async function loadDetail(silent = false): Promise<void> {
     isWantToRead.value = wantStatus
   } catch (err) {
     if (seq !== detailRequestSeq || controller.signal.aborted || isRequestCanceled(err)) return
-    errorMessage.value = '시리즈 상세 정보를 불러오지 못했습니다.'
+    errorMessage.value = t('series.couldNotLoadSeriesDetails')
   } finally {
     if (detailAbortController === controller) {
       detailAbortController = null
@@ -457,9 +458,9 @@ async function handleSaveMetadata(payload: SeriesUpdatePayload): Promise<void> {
     const updated = await updateSeries(series.value.id, payload)
     series.value = { ...series.value, ...updated }
     showEditModal.value = false
-    noticeMessage.value = '작품 메타데이터가 수정되었습니다.'
+    noticeMessage.value = t('series.titleMetadataUpdated')
   } catch {
-    errorMessage.value = '작품 메타데이터 수정에 실패했습니다.'
+    errorMessage.value = t('series.couldNotUpdateTitleMetadata')
   } finally {
     savingMetadata.value = false
   }
@@ -491,10 +492,10 @@ async function confirmDelete(): Promise<void> {
       await deleteChapter(targetChapter.id, deleteRemoteFiles.value)
       chapters.value = chapters.value.filter((ch) => ch.id !== targetChapter.id)
       deleteTarget.value = null
-      noticeMessage.value = `"${targetChapter.title}" 챕터가 삭제되었습니다.`
+      noticeMessage.value = t('series.chapterWasDeleted', { title: targetChapter.title })
     }
   } catch {
-    errorMessage.value = '삭제에 실패했습니다.'
+    errorMessage.value = t('series.couldNotDeleteTheItem')
   } finally {
     deletingItem.value = false
   }
@@ -511,7 +512,7 @@ async function toggleWantToRead(): Promise<void> {
       isWantToRead.value = true
     }
   } catch {
-    errorMessage.value = '읽고 싶어요 상태 변경에 실패했습니다.'
+    errorMessage.value = t('series.couldNotUpdateYourWantToReadList')
   }
 }
 
@@ -520,7 +521,7 @@ async function openCollectionModal(): Promise<void> {
     collections.value = await getCollections()
     showCollectionModal.value = true
   } catch {
-    errorMessage.value = '컬렉션 목록을 불러오지 못했습니다.'
+    errorMessage.value = t('series.couldNotLoadCollections')
   }
 }
 
@@ -536,7 +537,7 @@ async function toggleCollectionMembership(col: CollectionItem): Promise<void> {
       : await addSeriesToCollection(col.id, series.value.id)
     collections.value = collections.value.map((c) => (c.id === updated.id ? updated : c))
   } catch {
-    errorMessage.value = '컬렉션 업데이트에 실패했습니다.'
+    errorMessage.value = t('series.couldNotUpdateTheCollections')
   }
 }
 
@@ -548,7 +549,7 @@ async function handleCreateAndAddCollection(name: string): Promise<void> {
     const updated = await addSeriesToCollection(created.id, series.value.id)
     collections.value = [...collections.value, updated]
   } catch {
-    errorMessage.value = '컬렉션 생성에 실패했습니다.'
+    errorMessage.value = t('collections.couldNotCreateTheCollection')
   }
 }
 
@@ -562,7 +563,7 @@ async function openReadingListModal(
     readingLists.value = await getReadingLists()
     readingListTarget.value = target
   } catch {
-    errorMessage.value = '리딩 리스트 목록을 불러오지 못했습니다.'
+    errorMessage.value = t('series.couldNotLoadReadingLists')
   } finally {
     loadingReadingLists.value = false
   }
@@ -585,10 +586,10 @@ async function handleAddToReadingList(list: ReadingListSummary): Promise<void> {
     readingListTarget.value = null
     noticeMessage.value =
       target.type === 'series'
-        ? `"${series.value.title}" 전체 화를 "${list.name}" 리딩 리스트에 추가했습니다.`
-        : `"${target.chapter.title}"을(를) "${list.name}" 리딩 리스트에 추가했습니다.`
+        ? t('series.seriesAddedToReadingList', { title: series.value.title, name: list.name })
+        : t('series.chapterAddedToReadingList', { title: target.chapter.title, name: list.name })
   } catch {
-    errorMessage.value = '리딩 리스트에 추가하지 못했습니다.'
+    errorMessage.value = t('series.couldNotAddToTheReadingList')
   } finally {
     savingReadingList.value = false
   }
@@ -609,9 +610,9 @@ async function handleCreateAndAddReadingList(name: string): Promise<void> {
     const detail = await addReadingListItems(created.id, payload)
     readingLists.value = [{ ...created, itemCount: detail.itemCount }, ...readingLists.value]
     readingListTarget.value = null
-    noticeMessage.value = `"${created.name}" 리딩 리스트를 생성하고 항목을 추가했습니다.`
+    noticeMessage.value = t('series.createdTheReadingListAndAddedTheItem', { name: created.name })
   } catch {
-    errorMessage.value = '리딩 리스트 생성에 실패했습니다.'
+    errorMessage.value = t('series.couldNotCreateTheReadingList')
   } finally {
     savingReadingList.value = false
   }
@@ -631,9 +632,9 @@ async function handleSaveSeriesSettings(payload: Partial<ResolvedReaderSettings>
     })
     seriesSettings.value = { ...seriesSettings.value, ...payload }
     settingsModalOpen.value = false
-    noticeMessage.value = '시리즈 기본 보기 설정이 저장되었습니다.'
+    noticeMessage.value = t('series.savedDefaultSeriesDisplaySettings')
   } catch {
-    errorMessage.value = '시리즈 보기 설정 저장에 실패했습니다.'
+    errorMessage.value = t('series.couldNotSaveSeriesDisplaySettings')
   } finally {
     savingSettings.value = false
   }
@@ -649,9 +650,9 @@ async function handleResetSeriesSettings(): Promise<void> {
     })
     settingsModalOpen.value = false
     await loadDetail(true)
-    noticeMessage.value = '시리즈 보기 설정을 상위 라이브러리 기본값으로 초기화했습니다.'
+    noticeMessage.value = t('series.resetTheSeriesDisplaySettingsToTheLibrary')
   } catch {
-    errorMessage.value = '보기 설정 초기화에 실패했습니다.'
+    errorMessage.value = t('series.couldNotResetDisplaySettings')
   } finally {
     savingSettings.value = false
   }
@@ -693,7 +694,7 @@ onUnmounted(() => {
     <!-- Top Breadcrumb -->
     <div class="flex items-center justify-between text-[var(--text-xs)]">
       <RouterLink to="/library" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
-        ← 서재로 돌아가기
+        {{ t('series.backToLibrary') }}
       </RouterLink>
     </div>
 
@@ -702,7 +703,7 @@ onUnmounted(() => {
       class="p-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--card)] space-y-1.5 text-[var(--text-xs)]"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="font-medium">Google Drive에서 하드로 다운로드 중...</span>
+        <span class="font-medium">{{ t('series.downloadingFromGoogleDriveToLocalStorage') }}</span>
         <span class="font-mono-code tabular-nums text-[var(--muted-foreground)]">
           {{ pinDownloadPolling.status.value.percent }}%
         </span>
@@ -728,8 +729,8 @@ onUnmounted(() => {
       <button
         type="button"
         class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
-        title="닫기"
-        aria-label="닫기"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="noticeMessage = null"
       >
         <AppIcon name="close" :size="14" />
@@ -780,7 +781,7 @@ onUnmounted(() => {
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5">
                 <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
               </svg>
-              {{ series.totalPages }} 페이지
+              {{ t('series.pageCount', { totalPages: series.totalPages }, series.totalPages) }}
             </span>
             <span class="inline-flex items-center gap-1 tabular-nums">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5">
@@ -804,13 +805,13 @@ onUnmounted(() => {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
               <path d="M8 5.14v14l11-7-11-7z" />
             </svg>
-            <span>{{ resumeChapter.progress && resumeChapter.progress.currentPage > 1 ? '이어읽기' : '읽기' }}</span>
+            <span>{{ resumeChapter.progress && resumeChapter.progress.currentPage > 1 ? t('series.continueReading') : t('series.read') }}</span>
           </button>
 
           <button
             type="button"
             class="h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] font-medium inline-flex items-center gap-1.5 transition-colors"
-            title="시리즈 기본 보기 설정"
+            :title="t('seriesSettings.defaultSeriesDisplaySettings')"
             @click="settingsModalOpen = true"
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5">
@@ -824,8 +825,8 @@ onUnmounted(() => {
             type="button"
             class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] inline-flex items-center justify-center transition-colors"
             :class="isWantToRead ? 'text-[var(--warning-foreground)] border-[var(--warning-border)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="읽고 싶어요"
-            aria-label="읽고 싶어요"
+            :title="t('series.wantToRead')"
+            :aria-label="t('series.wantToRead')"
             @click="toggleWantToRead"
           >
             <AppIcon :name="isWantToRead ? 'star-filled' : 'star'" :size="16" />
@@ -834,8 +835,8 @@ onUnmounted(() => {
           <button
             type="button"
             class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
-            title="컬렉션에 추가"
-            aria-label="컬렉션에 추가"
+            :title="t('series.addToACollection')"
+            :aria-label="t('series.addToACollection')"
             @click="openCollectionModal"
           >
             <AppIcon name="folder-plus" :size="16" />
@@ -851,8 +852,8 @@ onUnmounted(() => {
                 ? 'border-[var(--success-border)] bg-[var(--success-subtle)] text-[var(--success-foreground)] hover:opacity-90'
                 : 'border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             "
-            :title="allSeriesChaptersCompleted ? '시리즈 전체 안 읽음 처리' : '시리즈 전체 읽음 처리'"
-            :aria-label="allSeriesChaptersCompleted ? '시리즈 전체 안 읽음 처리' : '시리즈 전체 읽음 처리'"
+            :title="allSeriesChaptersCompleted ? t('series.markSeriesAsUnread') : t('series.markSeriesAsRead')"
+            :aria-label="allSeriesChaptersCompleted ? t('series.markSeriesAsUnread') : t('series.markSeriesAsRead')"
             @click="toggleSeriesRead"
           >
             <AppIcon name="check-all" :size="16" />
@@ -861,8 +862,8 @@ onUnmounted(() => {
           <button
             type="button"
             class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
-            title="리딩 리스트에 추가"
-            aria-label="리딩 리스트에 추가"
+            :title="t('series.addToAReadingList')"
+            :aria-label="t('series.addToAReadingList')"
             @click="openReadingListModal({ type: 'series' })"
           >
             <AppIcon name="list-plus" :size="16" />
@@ -872,8 +873,8 @@ onUnmounted(() => {
             <button
               type="button"
               class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
-              title="메타데이터 편집"
-              aria-label="메타데이터 편집"
+              :title="t('series.editMetadata')"
+              :aria-label="t('series.editMetadata')"
               @click="openEditModal"
             >
               <AppIcon name="edit" :size="15" />
@@ -881,8 +882,8 @@ onUnmounted(() => {
             <button
               type="button"
               class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--card)]/80 hover:bg-[var(--danger-subtle)] text-[var(--danger-foreground)] inline-flex items-center justify-center transition-colors"
-              title="작품 삭제"
-              aria-label="작품 삭제"
+              :title="t('series.deleteTitle')"
+              :aria-label="t('series.deleteTitle')"
               @click="handleDeleteSeries"
             >
               <AppIcon name="trash" :size="15" />
@@ -893,19 +894,19 @@ onUnmounted(() => {
         <!-- 2-Column Metadata Grid (Kavita Style) -->
         <div class="grid grid-cols-2 gap-x-8 gap-y-2.5 max-w-xl pt-1 text-[var(--text-xs)]">
           <div>
-            <div class="text-[var(--muted-foreground)] font-medium">작가</div>
+            <div class="text-[var(--muted-foreground)] font-medium">{{ t('common.author') }}</div>
             <div class="mt-0.5 text-[var(--foreground)]">{{ series.author || '-' }}</div>
           </div>
           <div>
-            <div class="text-[var(--muted-foreground)] font-medium">연재 상태</div>
+            <div class="text-[var(--muted-foreground)] font-medium">{{ t('common.publicationStatus') }}</div>
             <div class="mt-0.5 text-[var(--foreground)]">{{ formatPublicationStatus(series.publicationStatus) }}</div>
           </div>
           <div>
-            <div class="text-[var(--muted-foreground)] font-medium">출판사</div>
+            <div class="text-[var(--muted-foreground)] font-medium">{{ t('common.publisher') }}</div>
             <div class="mt-0.5 text-[var(--foreground)]">{{ series.publisher || '-' }}</div>
           </div>
           <div>
-            <div class="text-[var(--muted-foreground)] font-medium">태그</div>
+            <div class="text-[var(--muted-foreground)] font-medium">{{ t('common.tags') }}</div>
             <div v-if="series.tags && series.tags.length > 0" class="mt-0.5 flex flex-wrap gap-1">
               <span
                 v-for="tag in series.tags"
@@ -922,7 +923,7 @@ onUnmounted(() => {
         <!-- Overall Progress Bar -->
         <div class="space-y-1 max-w-md pt-1">
           <div class="flex items-center justify-between text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            <span>전체 읽기 진행률</span>
+            <span>{{ t('series.overallReadingProgress') }}</span>
             <span class="tabular-nums font-medium text-[var(--foreground)]">{{ overallProgressPercent }}%</span>
           </div>
           <div class="h-1.5 w-full rounded-[var(--radius-full)] bg-[var(--bg-subtle)] overflow-hidden">
@@ -951,7 +952,7 @@ onUnmounted(() => {
             "
             @click="activeTab = 'storyline'"
           >
-            줄거리
+            {{ t('series.synopsis') }}
           </button>
           <button
             type="button"
@@ -965,7 +966,7 @@ onUnmounted(() => {
             "
             @click="activeTab = 'chapters'"
           >
-            <span>화</span>
+            <span>{{ t('series.chapterUnit') }}</span>
             <span class="px-1.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-2xs)] tabular-nums">
               {{ chapters.length }}
             </span>
@@ -976,14 +977,14 @@ onUnmounted(() => {
           v-if="activeTab === 'chapters'"
           class="inline-flex h-7 mb-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] overflow-hidden text-[var(--text-xs)]"
           role="group"
-          aria-label="챕터 보기 방식"
+          :aria-label="t('series.chapterView')"
         >
           <button
             type="button"
             class="w-7 inline-flex items-center justify-center transition-colors"
             :class="detailViewMode === 'grid' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="그리드 보기"
-            aria-label="그리드 보기"
+            :title="t('common.gridView')"
+            :aria-label="t('common.gridView')"
             @click="setDetailViewMode('grid')"
           >
             <AppIcon name="grid" :size="14" />
@@ -992,8 +993,8 @@ onUnmounted(() => {
             type="button"
             class="w-7 inline-flex items-center justify-center border-l border-[var(--border)] transition-colors"
             :class="detailViewMode === 'list' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'"
-            title="리스트 보기"
-            aria-label="리스트 보기"
+            :title="t('common.listView')"
+            :aria-label="t('common.listView')"
             @click="setDetailViewMode('list')"
           >
             <AppIcon name="list" :size="14" />
@@ -1033,14 +1034,14 @@ onUnmounted(() => {
               <div
                 v-if="isChapterUnread(chapter)"
                 class="absolute top-0 right-0 w-0 h-0 border-t-[18px] border-l-[18px] border-t-[var(--primary)] border-l-transparent"
-                title="읽지 않음"
+                :title="t('series.unread')"
               />
               <!-- Cloud / Hard-Drive Status (Top-Left) -->
               <div class="absolute top-1.5 left-1.5 flex items-center gap-1">
                 <span
                   class="w-2.5 h-2.5 rounded-full ring-2 ring-black/40"
                   :style="{ backgroundColor: chapter.storageType === 'GDRIVE_ENC' ? '#22c55e' : '#ef4444' }"
-                  :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
+                  :title="chapter.storageType === 'GDRIVE_ENC' ? t('series.syncedToGoogleDrive') : t('common.localOnly')"
                 />
                 <button
                   v-if="authStore.isAdmin"
@@ -1089,8 +1090,8 @@ onUnmounted(() => {
                 <button
                   type="button"
                   :disabled="busyChapterId === chapter.id"
-                  :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                  :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
+                  :title="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
+                  :aria-label="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
                   class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                   :class="
                     chapter.progress?.isCompleted
@@ -1106,8 +1107,8 @@ onUnmounted(() => {
                     v-if="canMarkPreviousRead(chapter)"
                     type="button"
                     :disabled="busyChapterId === chapter.id"
-                    title="이 화까지 모두 읽음 처리"
-                    aria-label="이 화까지 모두 읽음 처리"
+                    :title="t('series.markAsReadThroughThisChapter')"
+                    :aria-label="t('series.markAsReadThroughThisChapter')"
                     class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                     @click.stop="handleMarkPreviousRead(chapter)"
                   >
@@ -1115,8 +1116,8 @@ onUnmounted(() => {
                   </button>
                   <button
                     type="button"
-                    title="리딩 리스트에 추가"
-                    aria-label="리딩 리스트에 추가"
+                    :title="t('series.addToAReadingList')"
+                    :aria-label="t('series.addToAReadingList')"
                     class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                     @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                   >
@@ -1159,14 +1160,14 @@ onUnmounted(() => {
             </button>
             <div class="flex items-center gap-2 shrink-0">
               <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
-                {{ group.chapters.length }}개 항목
+                {{ t('series.itemCount', { length: group.chapters.length }, group.chapters.length) }}
               </span>
               <button
                 v-if="group.id > 0 && group.chapters.length > 0"
                 type="button"
                 :disabled="busyVolumeId === group.id"
-                :title="isVolumeCompleted(group.chapters) ? '볼륨 안 읽음 처리' : '볼륨 읽음 처리'"
-                :aria-label="isVolumeCompleted(group.chapters) ? '볼륨 안 읽음 처리' : '볼륨 읽음 처리'"
+                :title="isVolumeCompleted(group.chapters) ? t('series.markVolumeAsUnread') : t('series.markVolumeAsRead')"
+                :aria-label="isVolumeCompleted(group.chapters) ? t('series.markVolumeAsUnread') : t('series.markVolumeAsRead')"
                 class="w-6 h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                 :class="
                   isVolumeCompleted(group.chapters)
@@ -1204,13 +1205,13 @@ onUnmounted(() => {
                   <div
                     v-if="isChapterUnread(chapter)"
                     class="absolute top-0 right-0 w-0 h-0 border-t-[18px] border-l-[18px] border-t-[var(--primary)] border-l-transparent"
-                    title="읽지 않음"
+                    :title="t('series.unread')"
                   />
                   <div class="absolute top-1.5 left-1.5 flex items-center gap-1">
                     <span
                       class="w-2.5 h-2.5 rounded-full ring-2 ring-black/40"
                       :style="{ backgroundColor: chapter.storageType === 'GDRIVE_ENC' ? '#22c55e' : '#ef4444' }"
-                      :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
+                      :title="chapter.storageType === 'GDRIVE_ENC' ? t('series.syncedToGoogleDrive') : t('common.localOnly')"
                     />
                     <button
                       v-if="authStore.isAdmin"
@@ -1257,8 +1258,8 @@ onUnmounted(() => {
                     <button
                       type="button"
                       :disabled="busyChapterId === chapter.id"
-                      :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                      :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
+                      :title="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
+                      :aria-label="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
                       class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                       :class="
                         chapter.progress?.isCompleted
@@ -1274,8 +1275,8 @@ onUnmounted(() => {
                         v-if="canMarkPreviousRead(chapter)"
                         type="button"
                         :disabled="busyChapterId === chapter.id"
-                        title="이 화까지 모두 읽음 처리"
-                        aria-label="이 화까지 모두 읽음 처리"
+                        :title="t('series.markAsReadThroughThisChapter')"
+                        :aria-label="t('series.markAsReadThroughThisChapter')"
                         class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                         @click.stop="handleMarkPreviousRead(chapter)"
                       >
@@ -1283,8 +1284,8 @@ onUnmounted(() => {
                       </button>
                       <button
                         type="button"
-                        title="리딩 리스트에 추가"
-                        aria-label="리딩 리스트에 추가"
+                        :title="t('series.addToAReadingList')"
+                        :aria-label="t('series.addToAReadingList')"
                         class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                         @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                       >
@@ -1301,17 +1302,17 @@ onUnmounted(() => {
               v-else
               tabindex="0"
               role="region"
-              :aria-label="`${group.name} 챕터 목록`"
+              :aria-label="t('series.chapterListFor', { name: group.name })"
               class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <table class="w-full text-left border-collapse text-[var(--text-xs)]">
                 <thead class="bg-[var(--sidebar)] border-b border-[var(--border)] text-[var(--muted-foreground)]">
                   <tr>
-                    <th class="w-12 px-3 py-2">표지</th>
-                    <th class="px-3 py-2">제목</th>
-                    <th class="px-3 py-2 whitespace-nowrap text-right">용량</th>
-                    <th class="px-3 py-2 whitespace-nowrap w-40">진행률</th>
-                    <th class="px-3 py-2 whitespace-nowrap text-center">상태</th>
+                    <th class="w-12 px-3 py-2">{{ t('common.cover') }}</th>
+                    <th class="px-3 py-2">{{ t('common.title') }}</th>
+                    <th class="px-3 py-2 whitespace-nowrap text-right">{{ t('common.size') }}</th>
+                    <th class="px-3 py-2 whitespace-nowrap w-40">{{ t('common.progress') }}</th>
+                    <th class="px-3 py-2 whitespace-nowrap text-center">{{ t('common.status') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--card-border)]">
@@ -1358,7 +1359,7 @@ onUnmounted(() => {
                         <span
                           class="w-2.5 h-2.5 rounded-full inline-block"
                           :style="{ backgroundColor: chapter.storageType === 'GDRIVE_ENC' ? '#22c55e' : '#ef4444' }"
-                          :title="chapter.storageType === 'GDRIVE_ENC' ? 'Google Drive 동기화됨' : '로컬 전용'"
+                          :title="chapter.storageType === 'GDRIVE_ENC' ? t('series.syncedToGoogleDrive') : t('common.localOnly')"
                         />
                         <button
                           v-if="authStore.isAdmin"
@@ -1389,8 +1390,8 @@ onUnmounted(() => {
                         <button
                           type="button"
                           :disabled="busyChapterId === chapter.id"
-                          :title="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
-                          :aria-label="chapter.progress?.isCompleted ? '안 읽음으로 표시' : '읽음으로 표시'"
+                          :title="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
+                          :aria-label="chapter.progress?.isCompleted ? t('series.markAsUnread') : t('series.markAsRead')"
                           class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border inline-flex items-center justify-center transition-colors disabled:opacity-50"
                           :class="
                             chapter.progress?.isCompleted
@@ -1405,8 +1406,8 @@ onUnmounted(() => {
                           v-if="canMarkPreviousRead(chapter)"
                           type="button"
                           :disabled="busyChapterId === chapter.id"
-                          title="이 화까지 모두 읽음 처리"
-                          aria-label="이 화까지 모두 읽음 처리"
+                          :title="t('series.markAsReadThroughThisChapter')"
+                          :aria-label="t('series.markAsReadThroughThisChapter')"
                           class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors disabled:opacity-50"
                           @click.stop="handleMarkPreviousRead(chapter)"
                         >
@@ -1414,8 +1415,8 @@ onUnmounted(() => {
                         </button>
                         <button
                           type="button"
-                          title="리딩 리스트에 추가"
-                          aria-label="리딩 리스트에 추가"
+                          :title="t('series.addToAReadingList')"
+                          :aria-label="t('series.addToAReadingList')"
                           class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
                           @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                         >
@@ -1424,8 +1425,8 @@ onUnmounted(() => {
                         <button
                           v-if="authStore.isAdmin"
                           type="button"
-                          title="챕터 삭제"
-                          aria-label="챕터 삭제"
+                          :title="t('series.deleteChapter')"
+                          :aria-label="t('series.deleteChapter')"
                           class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
                           @click.stop="handleDeleteChapter(chapter)"
                         >
@@ -1493,7 +1494,7 @@ onUnmounted(() => {
       v-if="series"
       :open="deleteTarget !== null"
       :title="deleteModalTitle"
-      confirm-label="삭제"
+      :confirm-label="t('common.delete')"
       :danger="true"
       :loading="deletingItem"
       @confirm="confirmDelete"
@@ -1506,9 +1507,9 @@ onUnmounted(() => {
           class="mt-0.5 accent-[var(--danger)]"
         />
         <span>
-          <span class="block font-medium text-[var(--foreground)]">Google Drive에 백업된 암호화 파일도 함께 삭제</span>
+          <span class="block font-medium text-[var(--foreground)]">{{ t('series.alsoDeleteTheEncryptedBackupOnGoogleDrive') }}</span>
           <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-            체크 해제 시 원격 Drive 백업 파일은 보존됩니다.
+            {{ t('series.clearThisOptionToKeepTheBackupOn') }}
           </span>
         </span>
       </label>

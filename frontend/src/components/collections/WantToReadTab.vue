@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import SeriesCard from '@/components/SeriesCard.vue'
 import { getCoverImageUrl } from '@/api/library'
 import type { Series } from '@/types/models'
@@ -32,7 +33,7 @@ const emit = defineEmits<{
       v-else
       class="p-8 text-center rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]"
     >
-      "읽고 싶어요"로 등록한 작품이 없습니다.
+      {{ t('wantToRead.noTitlesOnYourWantToReadList') }}
     </div>
   </div>
 </template>

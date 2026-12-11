@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = withDefaults(
@@ -12,7 +13,7 @@ const props = withDefaults(
   {
     count: undefined,
     viewAllTo: undefined,
-    viewAllLabel: '전체 보기 →',
+    viewAllLabel: t('shelf.viewAll'),
     itemCount: 0,
   },
 )
@@ -88,7 +89,7 @@ onUnmounted(() => {
             type="button"
             class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--foreground)] inline-flex items-center justify-center transition-opacity disabled:opacity-35 disabled:cursor-not-allowed touch-manipulation"
             :disabled="!canScrollLeft"
-            :aria-label="`${title} 이전으로 스크롤`"
+            :aria-label="t('shelf.scrollBack', { title })"
             @click="scrollTrack(-1)"
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4">
@@ -103,7 +104,7 @@ onUnmounted(() => {
             type="button"
             class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--foreground)] inline-flex items-center justify-center transition-opacity disabled:opacity-35 disabled:cursor-not-allowed touch-manipulation"
             :disabled="!canScrollRight"
-            :aria-label="`${title} 다음으로 스크롤`"
+            :aria-label="t('shelf.scrollForward', { title })"
             @click="scrollTrack(1)"
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-4 h-4">
@@ -130,7 +131,7 @@ onUnmounted(() => {
       ref="trackRef"
       tabindex="0"
       role="group"
-      :aria-label="`${title} 목록`"
+      :aria-label="t('shelf.list', { title })"
       class="shelf-track flex gap-3.5 overflow-x-auto no-scrollbar pb-1 snap-x snap-proximity touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-[var(--radius-md)]"
       @scroll.passive="updateScrollButtons"
     >

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
+import LanguageSelect from '@/components/LanguageSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,11 +28,11 @@ async function handleSubmit(): Promise<void> {
 
   if (isSetupMode.value) {
     if (password.value.length < 8) {
-      errorMessage.value = '관리자 비밀번호는 8자 이상으로 입력해 주세요.'
+      errorMessage.value = 'login.passwordLengthError'
       return
     }
     if (password.value !== passwordConfirm.value) {
-      errorMessage.value = '비밀번호 확인이 일치하지 않습니다.'
+      errorMessage.value = 'login.passwordMismatch'
       return
     }
   }
@@ -58,8 +60,8 @@ async function handleSubmit(): Promise<void> {
     await router.push(redirect)
   } catch {
     errorMessage.value = isSetupMode.value
-      ? '초기 관리자 계정 생성에 실패했습니다. 서버 상태를 확인해 주세요.'
-      : '로그인에 실패했습니다. 아이디와 비밀번호를 확인해 주세요.'
+      ? 'login.setupFailed'
+      : 'login.signInFailed'
   }
 }
 </script>
@@ -74,10 +76,10 @@ async function handleSubmit(): Promise<void> {
           <BrandLogo :size="44" show-wordmark direction="column" wordmark-size="lg" />
         </div>
         <h1 class="text-[var(--text-xs)] font-medium text-[var(--muted-foreground)]">
-          {{ isSetupMode ? '최초 관리자 계정 생성' : '계정으로 로그인' }}
+          {{ isSetupMode ? t('login.setupTitle') : t('login.signInTitle') }}
         </h1>
         <p v-if="isSetupMode" class="text-[var(--text-xs)] text-[var(--muted-foreground)]">
-          최초 실행이 감지되었습니다. 서버를 관리할 관리자 계정을 등록해 주세요.
+          {{ t('login.setupIntro') }}
         </p>
       </div>
 
@@ -90,13 +92,13 @@ async function handleSubmit(): Promise<void> {
           color: var(--info-foreground);
         "
       >
-        최초 관리자 1인 가입 후에는 외부 회원가입이 자동으로 비활성화됩니다.
+        {{ t('login.registrationNotice') }}
       </div>
 
       <form class="space-y-3 text-[var(--text-xs)]" @submit.prevent="handleSubmit">
         <div class="space-y-1">
           <label for="username" class="block text-[var(--muted-foreground)] font-medium">
-            아이디
+            {{ t('common.username') }}
           </label>
           <input
             id="username"
@@ -111,7 +113,7 @@ async function handleSubmit(): Promise<void> {
 
         <div class="space-y-1">
           <label for="password" class="block text-[var(--muted-foreground)] font-medium">
-            비밀번호
+            {{ t('common.password') }}
           </label>
           <input
             id="password"
@@ -119,14 +121,14 @@ async function handleSubmit(): Promise<void> {
             type="password"
             required
             :autocomplete="isSetupMode ? 'new-password' : 'current-password'"
-            :placeholder="isSetupMode ? '8자 이상 입력' : '비밀번호 입력'"
+            :placeholder="isSetupMode ? t('login.passwordLengthPlaceholder') : t('login.passwordPlaceholder')"
             class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
           />
         </div>
 
         <div v-if="isSetupMode" class="space-y-1">
           <label for="password-confirm" class="block text-[var(--muted-foreground)] font-medium">
-            비밀번호 확인
+            {{ t('login.confirmPassword') }}
           </label>
           <input
             id="password-confirm"
@@ -134,13 +136,13 @@ async function handleSubmit(): Promise<void> {
             type="password"
             required
             autocomplete="new-password"
-            placeholder="비밀번호 재입력"
+            :placeholder="t('login.confirmPasswordPlaceholder')"
             class="w-full h-9 px-3 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--primary)]"
           />
         </div>
 
         <p v-if="errorMessage" class="text-[var(--danger-foreground)] text-[var(--text-xs)]">
-          {{ errorMessage }}
+          {{ t(errorMessage) }}
         </p>
 
         <button
@@ -150,13 +152,16 @@ async function handleSubmit(): Promise<void> {
         >
           {{
             authStore.loading
-              ? '처리 중...'
+              ? t('common.working')
               : isSetupMode
-                ? '관리자 계정 생성 및 시작'
-                : '로그인'
+                ? t('login.createAdmin')
+                : t('login.signIn')
           }}
         </button>
       </form>
+      <div class="flex justify-end">
+        <LanguageSelect />
+      </div>
     </div>
   </div>
 </template>

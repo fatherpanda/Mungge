@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { isAxiosError } from 'axios'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -131,7 +132,7 @@ const isManualFlatLibrary = computed(
   () => libraryStore.activeLibrary?.groupingMode === 'MANUAL_FLAT',
 )
 
-const pageTitle = computed(() => libraryStore.activeLibrary?.name ?? '전체 서재')
+const pageTitle = computed(() => libraryStore.activeLibrary?.name ?? t('navigation.allTitles'))
 
 function toggleSelection(seriesId: number): void {
   if (selectedIds.value.includes(seriesId)) {
@@ -288,12 +289,12 @@ async function handleSaveSmartFilter(): Promise<void> {
     selectedSmartFilterId.value = created.id
     newSmartFilterName.value = ''
     newSmartFilterPinned.value = true
-    actionNotice.value = `"${created.name}" 스마트 필터가 저장되었습니다.`
+    actionNotice.value = t('library.filterSaved', { name: created.name })
   } catch (err) {
     if (isAxiosError(err) && err.response?.status === 409) {
-      errorMessage.value = '동일한 이름의 스마트 필터가 이미 존재합니다.'
+      errorMessage.value = t('library.aSmartFilterWithThatNameAlreadyExists')
     } else {
-      errorMessage.value = '스마트 필터 저장에 실패했습니다.'
+      errorMessage.value = t('library.couldNotSaveTheSmartFilter')
     }
   } finally {
     savingSmartFilter.value = false
@@ -327,12 +328,12 @@ function getCloudSyncBadge(series: Series): { label: string; color: string } {
   const total = series.totalChapters ?? 0
   const synced = series.cloudSyncedChapters ?? 0
   if (total > 0 && synced >= total) {
-    return { label: '전체 동기화', color: '#22c55e' }
+    return { label: t('library.fullySynced'), color: '#22c55e' }
   }
   if (total > 0 && synced > 0) {
-    return { label: `일부 (${synced}/${total})`, color: '#eab308' }
+    return { label: t('library.partial', { synced, total }), color: '#eab308' }
   }
-  return { label: '로컬 전용', color: '#ef4444' }
+  return { label: t('common.localOnly'), color: '#ef4444' }
 }
 
 function openBulkEdit(): void {
@@ -359,11 +360,11 @@ async function saveBulkEdit(payload: LibraryBulkEditSubmitPayload): Promise<void
     bulkEditTargets.value = []
     clearSelection()
     await loadSeries()
-    actionNotice.value = `${updatedCount}개 작품의 정보를 수정했습니다.`
+    actionNotice.value = t('library.updatedMetadataForTitles', { updatedCount }, updatedCount)
   } catch (error) {
     bulkEditError.value = isAxiosError(error) && error.response?.status === 404
-      ? '선택한 작품 중 삭제된 작품이 있습니다. 목록을 새로 불러와 다시 선택해 주세요.'
-      : '작품 정보를 저장하지 못했습니다.'
+      ? t('library.someSelectedTitlesHaveBeenDeletedRefreshThe')
+      : t('library.couldNotSaveTitleInformation')
   } finally {
     savingBulkEdit.value = false
   }
@@ -387,7 +388,7 @@ async function loadSeries(): Promise<void> {
   try {
     await libraryStore.fetchSeries()
   } catch {
-    errorMessage.value = '서재 목록을 불러오지 못했습니다.'
+    errorMessage.value = t('library.couldNotLoadTheLibrary')
   }
 }
 
@@ -540,8 +541,8 @@ onUnmounted(() => {
           <button
             type="button"
             class="p-1 rounded-[var(--radius-sm)] hover:bg-black/10 shrink-0"
-            title="닫기"
-            aria-label="닫기"
+            :title="t('common.close')"
+            :aria-label="t('common.close')"
             @click="actionNotice = null"
           >
             <AppIcon name="close" :size="14" />
@@ -581,7 +582,7 @@ onUnmounted(() => {
           :selectable="selectMode"
           :selected="selectedIds.includes(series.id)"
           :is-loose-volume="isManualFlatLibrary"
-          action-label="상세 보기 →"
+          :action-label="t('library.viewDetails')"
           @open="openSeries(series)"
           @open-detail="openSeries(series)"
           @toggle-select="toggleSelection"
@@ -593,19 +594,19 @@ onUnmounted(() => {
         v-else
         tabindex="0"
         role="region"
-        aria-label="서재 작품 목록 테이블"
+        :aria-label="t('library.libraryTitlesTable')"
         class="min-w-0 flex-1 overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
       >
         <table class="w-full text-left border-collapse text-[var(--text-xs)]">
           <thead class="sticky top-0 z-10 bg-[var(--sidebar)] border-b border-[var(--border)] text-[var(--muted-foreground)]">
             <tr>
-              <th v-if="selectMode" class="w-10 px-3 py-2.5 text-center">선택</th>
-              <th class="w-14 px-3 py-2.5">표지</th>
-              <th class="px-3 py-2.5">작품명 / 작가</th>
-              <th class="px-3 py-2.5 whitespace-nowrap">연재 · 등급</th>
-              <th class="px-3 py-2.5 whitespace-nowrap text-right">분량</th>
-              <th class="px-3 py-2.5 whitespace-nowrap">동기화</th>
-              <th class="px-3 py-2.5 whitespace-nowrap text-right">업데이트</th>
+              <th v-if="selectMode" class="w-10 px-3 py-2.5 text-center">{{ t('common.select') }}</th>
+              <th class="w-14 px-3 py-2.5">{{ t('common.cover') }}</th>
+              <th class="px-3 py-2.5">{{ t('library.titleAuthor') }}</th>
+              <th class="px-3 py-2.5 whitespace-nowrap">{{ t('library.statusRating') }}</th>
+              <th class="px-3 py-2.5 whitespace-nowrap text-right">{{ t('library.length') }}</th>
+              <th class="px-3 py-2.5 whitespace-nowrap">{{ t('library.sync') }}</th>
+              <th class="px-3 py-2.5 whitespace-nowrap text-right">{{ t('library.updated') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--card-border)]">
@@ -628,7 +629,7 @@ onUnmounted(() => {
                 <input
                   type="checkbox"
                   :checked="selectedIds.includes(series.id)"
-                  :aria-label="`${series.title} 선택`"
+                  :aria-label="t('seriesCard.select', { title: series.title })"
                   class="accent-[var(--primary)]"
                   @change="toggleSelection(series.id)"
                 />
@@ -647,14 +648,14 @@ onUnmounted(() => {
               <td class="px-3 py-2 min-w-[180px]">
                 <div class="font-semibold text-[var(--foreground)] line-clamp-1">{{ series.title }}</div>
                 <div class="text-[var(--text-2xs)] text-[var(--muted-foreground)] line-clamp-1 mt-0.5">
-                  {{ series.author || '작가 미상' }}
+                  {{ series.author || t('library.unknownAuthor') }}
                 </div>
               </td>
               <td class="px-3 py-2 whitespace-nowrap text-[var(--text-2xs)] text-[var(--muted-foreground)]">
                 {{ formatPublicationStatus(series.publicationStatus) }} · {{ formatAgeRating(series.ageRating) }}
               </td>
               <td class="px-3 py-2 whitespace-nowrap text-right tabular-nums text-[var(--muted-foreground)]">
-                <span v-if="series.totalChapters !== undefined">{{ series.totalChapters }}권 · </span>
+                <span v-if="series.totalChapters !== undefined">{{ t('library.volumeCountWithDivider', { totalChapters: series.totalChapters }, series.totalChapters) }} </span>
                 {{ series.totalPages }}p
               </td>
               <td class="px-3 py-2 whitespace-nowrap">
@@ -675,14 +676,14 @@ onUnmounted(() => {
       </div>
       <nav
         v-if="titleIndex.length > 0"
-        aria-label="제목 색인"
+        :aria-label="t('library.titleIndex')"
         class="no-scrollbar sticky top-[calc(var(--header-height)+1rem)] flex max-h-[calc(100dvh-var(--header-height)-2rem)] shrink-0 flex-col overflow-y-auto overscroll-contain"
       >
         <button
           v-for="{ label, targetId } in titleIndex"
           :key="label"
           type="button"
-          :aria-label="label === '#' ? '숫자 및 기타 제목으로 이동' : `${label} 제목으로 이동`"
+          :aria-label="label === '#' ? t('library.jumpToTitlesBeginningWithNumbersOrSymbols') : t('library.jumpToLetter', { label })"
           :aria-controls="targetId"
           class="min-h-8 min-w-8 shrink-0 rounded-[var(--radius-sm)] text-[var(--text-xs)] font-semibold text-[var(--muted-foreground)] hover:bg-[var(--card-hover)] hover:text-[var(--foreground)] focus-visible:bg-[var(--card-hover)]"
           @click="jumpToTitle(targetId)"
@@ -696,7 +697,7 @@ onUnmounted(() => {
       v-else-if="!libraryStore.loading"
       class="p-10 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-center text-[var(--text-xs)] text-[var(--muted-foreground)]"
     >
-      조건에 맞는 작품이 없습니다.
+      {{ t('library.noTitlesMatchYourFilters') }}
     </div>
 
     <!-- Selection actions -->
@@ -709,7 +710,7 @@ onUnmounted(() => {
           class="px-2 py-1 rounded-[var(--radius-sm)] font-semibold tabular-nums"
           style="background-color: var(--primary-subtle); color: var(--link)"
         >
-          {{ selectedIds.length }}개 선택됨
+          {{ t('library.selectedCount', { length: selectedIds.length }) }}
         </span>
         <button
           v-if="authStore.isAdmin"
@@ -717,14 +718,14 @@ onUnmounted(() => {
           class="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-medium"
           @click="openBulkEdit"
         >
-          정보 일괄 편집
+          {{ t('library.bulkEditMetadata') }}
         </button>
       </div>
       <button
         type="button"
         class="w-7 h-7 rounded-[var(--radius-sm)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center"
-        title="선택 해제"
-        aria-label="선택 해제"
+        :title="t('library.clearSelection')"
+        :aria-label="t('library.clearSelection')"
         @click="clearSelection"
       >
         <AppIcon name="close" :size="14" />

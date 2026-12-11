@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, watch, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -7,17 +8,18 @@ import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue
 import SettingsUsersTab from '@/components/settings/SettingsUsersTab.vue'
 import SettingsCloudTab from '@/components/settings/SettingsCloudTab.vue'
 import SettingsBackupTab from '@/components/settings/SettingsBackupTab.vue'
+import LanguageSelect from '@/components/LanguageSelect.vue'
 
 type SettingsTab = 'account' | 'libraries' | 'users' | 'cloud' | 'backup'
 
 const VALID_TABS: SettingsTab[] = ['account', 'libraries', 'users', 'cloud', 'backup']
 
-const tabs: { id: SettingsTab; label: string; adminOnly?: boolean }[] = [
-  { id: 'account', label: '계정 · OPDS' },
-  { id: 'libraries', label: '라이브러리', adminOnly: true },
-  { id: 'users', label: '사용자 · 권한', adminOnly: true },
-  { id: 'cloud', label: 'Google Drive · 캐시', adminOnly: true },
-  { id: 'backup', label: '백업 · 작업', adminOnly: true },
+const tabs: { id: SettingsTab; labelKey: string; adminOnly?: boolean }[] = [
+  { id: 'account', labelKey: 'settings.accountOpds' },
+  { id: 'libraries', labelKey: 'common.libraries', adminOnly: true },
+  { id: 'users', labelKey: 'settings.usersPermissions', adminOnly: true },
+  { id: 'cloud', labelKey: 'settings.googleDriveCache', adminOnly: true },
+  { id: 'backup', labelKey: 'settings.backupsJobs', adminOnly: true },
 ]
 
 const authStore = useAuthStore()
@@ -71,11 +73,14 @@ const activeComponent = computed(() => {
 
 <template>
   <section class="space-y-5">
-    <h1 class="text-[var(--text-base)] font-semibold">설정</h1>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h1 class="text-[var(--text-base)] font-semibold">{{ t('common.settings') }}</h1>
+      <LanguageSelect />
+    </div>
 
     <div
       role="tablist"
-      aria-label="설정 섹션"
+      :aria-label="t('settings.settingsSections')"
       class="flex overflow-x-auto whitespace-nowrap gap-1.5 pb-2 border-b border-[var(--border)] no-scrollbar"
     >
       <button
@@ -94,7 +99,7 @@ const activeComponent = computed(() => {
         "
         @click="selectTab(tab.id)"
       >
-        {{ tab.label }}
+        {{ t(tab.labelKey) }}
       </button>
     </div>
 

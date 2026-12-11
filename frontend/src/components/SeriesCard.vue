@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import type { Series, StorageType } from '@/types/models'
 
@@ -26,7 +27,7 @@ const props = withDefaults(
     isCached: false,
     storageType: 'GDRIVE_ENC',
     settingSummary: '',
-    actionLabel: '이어보기 →',
+    actionLabel: t('seriesCard.continueReading'),
     selectable: false,
     selected: false,
     isLooseVolume: false,
@@ -60,11 +61,11 @@ const cloudSyncColor = computed(() => {
 })
 
 const cloudSyncTitle = computed(() => {
-  if (cloudSyncStatus.value === 'all') return 'Google Drive 전체 동기화됨'
+  if (cloudSyncStatus.value === 'all') return t('seriesCard.fullySyncedToGoogleDrive')
   if (cloudSyncStatus.value === 'partial') {
-    return `일부 동기화됨 (${props.series.cloudSyncedChapters ?? 0}/${props.series.totalChapters ?? 0})`
+    return t('seriesCard.partiallySynced', { synced: props.series.cloudSyncedChapters ?? 0, total: props.series.totalChapters ?? 0 })
   }
-  return 'Google Drive 미동기화 (로컬 전용)'
+  return t('seriesCard.googleDriveNotSyncedLocalOnly')
 })
 
 function handleCoverClick(): void {
@@ -97,7 +98,7 @@ function handleTitleClick(): void {
     <div
       role="button"
       tabindex="0"
-      :aria-label="selectable ? `${series.title} 선택 전환` : `${series.title} 열기`"
+      :aria-label="selectable ? t('seriesCard.toggleSelectionFor', { title: series.title }) : t('seriesCard.open', { title: series.title })"
       class="relative cover-ratio w-full overflow-hidden bg-[var(--bg-subtle)] cursor-pointer"
       @click="handleCoverClick"
       @keydown.enter.prevent="handleCoverClick"
@@ -131,7 +132,7 @@ function handleTitleClick(): void {
         type="button"
         role="checkbox"
         :aria-checked="selected"
-        :aria-label="`${series.title} 선택`"
+        :aria-label="t('seriesCard.select', { title: series.title })"
         class="absolute top-2 left-2 w-5 h-5 rounded-[var(--radius-sm)] border flex items-center justify-center text-[11px] font-bold transition-colors"
         :class="
           selected
@@ -151,7 +152,7 @@ function handleTitleClick(): void {
           v-if="isLooseVolume"
           class="px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[var(--text-2xs)] font-medium bg-[var(--bg-subtle)] text-[var(--muted-foreground)] border border-[var(--border)]"
         >
-          낱권
+          {{ t('seriesCard.standalone') }}
         </span>
         <span
           class="w-6 h-6 rounded-[var(--radius-sm)] flex items-center justify-center bg-black/75 border border-white/15"

@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { computed, ref, type Ref } from 'vue'
 import * as readerApi from '@/api/reader'
 import type {
@@ -59,9 +60,9 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   const settingSummaryBadge = computed(() => {
     const s = settings.value
     if (s.readDirection === 'TB') {
-      return `(TB · 좌우 여백 ${s.webtoonSideMargin}%)`
+      return t('readerSettings.webtoonSummary', { webtoonSideMargin: s.webtoonSideMargin })
     }
-    const singleLabel = s.pageSize === 2 ? (s.firstPageSingle ? ' · 1p단독' : ' · 1-2p') : ''
+    const singleLabel = s.pageSize === 2 ? (s.firstPageSingle ? t('readerSettings.firstPageSummary') : ' · 1-2p') : ''
     return `(${s.readDirection} · ${s.pageSize}P${singleLabel})`
   })
 
@@ -90,7 +91,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
       }
     } catch {
       if (seq !== loadRequestSeq) return
-      lastError.value = '보기 설정을 불러오지 못해 기본값을 적용했습니다.'
+      lastError.value = t('readerSettings.loadFailed')
       options.onError?.(lastError.value)
     } finally {
       if (seq === loadRequestSeq) {
@@ -131,7 +132,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
       // 저장 실패 시 롤백
       settings.value = { ...settings.value, [key]: prevValue }
       sources.value = { ...sources.value, [key]: prevSource }
-      lastError.value = '보기 설정 저장에 실패했습니다.'
+      lastError.value = t('readerSettings.saveFailed')
       options.onError?.(lastError.value)
     } finally {
       saving.value = false
@@ -161,7 +162,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         await loadResolvedSettings(options.chapterId.value)
       }
     } catch {
-      lastError.value = '상위 기본값 복원에 실패했습니다.'
+      lastError.value = t('readerSettings.restoreFailed')
       options.onError?.(lastError.value)
     } finally {
       saving.value = false
