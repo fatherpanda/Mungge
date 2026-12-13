@@ -164,6 +164,7 @@ public final class ApiDtos {
             String coverPath,
             String updatedAt,
             Long progressRevision,
+            long contentVersion,
             ReadingProgressDto progress
     ) {
         public static ChapterDto from(ChapterEntity e, ReadingProgressDto progress) {
@@ -193,6 +194,7 @@ public final class ApiDtos {
                     e.getCoverPath(),
                     e.getUpdatedAt(),
                     progressRevision,
+                    e.getContentVersion(),
                     progress
             );
         }

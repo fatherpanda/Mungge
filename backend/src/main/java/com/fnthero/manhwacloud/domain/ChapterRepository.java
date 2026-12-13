@@ -10,6 +10,8 @@ public interface ChapterRepository extends JpaRepository<ChapterEntity, Long> {
     Optional<ChapterEntity> findByLibraryIdAndOriginalChecksum(Long libraryId, String originalChecksum);
     List<ChapterEntity> findByLibraryIdOrderByIdAsc(Long libraryId);
     List<ChapterEntity> findBySeriesIdOrderByChapterNumberAsc(Long seriesId);
+    boolean existsByVolumeIdAndChapterNumber(Long volumeId, Double chapterNumber);
+    boolean existsByVolumeIdAndChapterNumberAndManuallyPlacedTrue(Long volumeId, Double chapterNumber);
     List<ChapterEntity> findByVolumeIdOrderByChapterNumberAsc(Long volumeId);
     List<ChapterEntity> findByCachedTrueOrderByLastAccessedAtAsc();
     List<ChapterEntity> findByCachedTrueAndPinnedFalseOrderByLastAccessedAtAsc();

@@ -2,6 +2,7 @@ package com.fnthero.manhwacloud.reader;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -23,18 +24,23 @@ public class ReaderSettingsController {
 
     private final ReaderSettingsResolver resolver;
 
-    public ReaderSettingsController(ReaderSettingsResolver resolver) {
+    private final ContentAccessService access;
+
+    public ReaderSettingsController(ReaderSettingsResolver resolver, ContentAccessService access) {
         this.resolver = resolver;
+        this.access = access;
     }
 
     @GetMapping("/resolve")
     public ReaderSettingsResolver.ResolvedResponse resolve(
             @RequestParam long chapterId,
+            @RequestParam(required = false) String deviceKey,
             Authentication authentication
     ) {
         AuthenticatedUser user = requireUser(authentication);
+        access.requireAccessibleChapter(authentication, chapterId);
         try {
-            return resolver.resolveForChapter(chapterId, user.userId());
+            return resolver.resolveForChapter(chapterId, user.userId(), device(deviceKey));
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
         }
@@ -62,17 +68,46 @@ public class ReaderSettingsController {
             webtoonSideMargin = margin.intValue();
         }
 
+        // An omitted fitMode preserves the setting. An explicit null restores inheritance.
+        JsonNode fitModeNode = request.fitMode();
+        String fitMode = null;
+        if (fitModeNode != null && !fitModeNode.isNull()) {
+            if (!fitModeNode.isTextual()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fit mode must be one of: screen, height, width");
+            }
+            String candidate = fitModeNode.textValue();
+            if (!"screen".equals(candidate) && !"height".equals(candidate) && !"width".equals(candidate)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fit mode must be one of: screen, height, width");
+            }
+            fitMode = candidate;
+        }
+
+        String device = device(request.deviceKey());
+        String scope = request.scopeType().toUpperCase(java.util.Locale.ROOT);
+        JsonNode width = request.pageSize();
+        Integer pageSize = width != null && !width.isNull() ? width.intValue() : null;
+        if (pageSize != null && (!width.isIntegralNumber() || (pageSize != 1 && pageSize != 2))) {
+            throw new IllegalArgumentException("Page size must be one or two");
+        }
+        if (!ReaderSettingsResolver.DEFAULT_DEVICE_KEY.equals(device)) {
+            validateProfileTarget(authentication, scope, request.scopeId(), isPublic);
+            resolver.saveProfile(scope, request.scopeId(), user.userId(), device, pageSize, width != null,
+                    fitMode, fitModeNode != null);
+            return ResponseEntity.noContent().build();
+        }
         long targetUserId = isPublic ? ReaderSettingsResolver.SHARED_USER_ID : user.userId();
         resolver.upsert(
                 request.scopeType().toUpperCase(),
                 request.scopeId(),
                 targetUserId,
                 request.readDirection(),
-                request.pageSize(),
+                pageSize,
                 request.firstPageSingle(),
                 request.pageEffect(),
                 webtoonSideMargin,
                 margin != null && margin.isNull(),
+                fitMode,
+                fitModeNode != null && fitModeNode.isNull(),
                 request.backgroundTheme()
         );
         return ResponseEntity.noContent().build();
@@ -83,6 +118,7 @@ public class ReaderSettingsController {
             @RequestParam String scopeType,
             @RequestParam long scopeId,
             @RequestParam(required = false, defaultValue = "false") boolean isPublic,
+            @RequestParam(required = false) String deviceKey,
             Authentication authentication
     ) {
         AuthenticatedUser user = requireUser(authentication);
@@ -90,9 +126,33 @@ public class ReaderSettingsController {
         if (shared && !user.isAdmin()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only administrators can delete shared reader settings");
         }
+        String device = device(deviceKey);
+        if (!ReaderSettingsResolver.DEFAULT_DEVICE_KEY.equals(device)) {
+            String scope = scopeType.toUpperCase(java.util.Locale.ROOT);
+            validateProfileTarget(authentication, scope, scopeId, shared);
+            resolver.deleteProfile(scope, scopeId, user.userId(), device);
+            return ResponseEntity.noContent().build();
+        }
         long targetUserId = shared ? ReaderSettingsResolver.SHARED_USER_ID : user.userId();
         resolver.delete(scopeType.toUpperCase(), scopeId, targetUserId);
         return ResponseEntity.noContent().build();
+    }
+
+    private void validateProfileTarget(Authentication authentication, String scope, long id, boolean shared) {
+        if (shared) throw new IllegalArgumentException("Device profiles must be personal");
+        switch (scope) {
+            case "CHAPTER" -> access.requireAccessibleChapter(authentication, id);
+            case "SERIES" -> access.requireAccessibleSeries(authentication, id);
+            default -> throw new IllegalArgumentException("Device profiles support series and chapters");
+        }
+    }
+
+    private static String device(String key) {
+        if (key == null) return ReaderSettingsResolver.DEFAULT_DEVICE_KEY;
+        return switch (key) {
+            case "DEFAULT", "PHONE", "TABLET", "PC" -> key;
+            default -> throw new IllegalArgumentException("Unknown reader profile");
+        };
     }
 
     private static AuthenticatedUser requireUser(Authentication authentication) {
@@ -106,11 +166,13 @@ public class ReaderSettingsController {
             @NotBlank String scopeType,
             @NotNull Long scopeId,
             Boolean isPublic,
+            String deviceKey,
             String readDirection,
-            Integer pageSize,
+            JsonNode pageSize,
             Boolean firstPageSingle,
             String pageEffect,
             JsonNode webtoonSideMargin,
+            JsonNode fitMode,
             String backgroundTheme
     ) {
     }

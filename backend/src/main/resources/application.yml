@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: ${MANHWA_IMPORT_MAX_FILE_SIZE:1GB}
+      max-request-size: ${MANHWA_IMPORT_MAX_REQUEST_SIZE:1025MB}
+      file-size-threshold: 0
   application:
     name: manhwa-cloud
   datasource:
@@ -25,7 +30,14 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
-  forward-headers-strategy: framework
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: "${MANHWA_TRUSTED_PROXY_PATTERN:(?!)}"
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+      host-header: X-Forwarded-Host
+      port-header: X-Forwarded-Port
 
 management:
   endpoints:

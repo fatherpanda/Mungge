@@ -49,6 +49,7 @@ To use an existing folder on your NAS, add a mount such as `- /path/to/comics:/c
 ## Manage your installation
 
 - **Health and logs** — Use `/api/health` to check the server. If it fails to start, run `docker compose logs manhwa-cloud`.
+- **Reverse proxy** — Set `MANHWA_TRUSTED_PROXY_PATTERN` in `.env` to a regular expression that matches only the proxy IP addresses seen by Mungge, such as `192[.]0[.]2[.]10`. Configure the edge proxy to strip incoming forwarded headers and set `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-Port` from the connection it received. Direct connections use the default configuration, which ignores forwarded headers.
 - **Stop and back up** — Run `docker compose down` to stop the server. Back up `data/`, which holds the database and app data, along with `.env` and any comic folders you mounted separately.
 - **Non-root container & existing volume ownership (NAS upgrades)** — The container runs as non-root user `manhwa` (default `UID:GID = 1000:1000`, configurable via `MANHWA_UID` and `MANHWA_GID` in `.env`). When upgrading from a legacy `root:root` image, inspect writable paths (`data/db`, `data/cache`, `data/thumbnails`, `data/backups`, `data/local-storage`) and adjust ownership before starting:
   ```sh

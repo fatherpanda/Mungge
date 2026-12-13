@@ -30,6 +30,7 @@ defineProps<{
   sortBy: LibrarySortKey
   cacheOnly: boolean
   searchQuery: string
+  creatorQuery: string
   isAdmin: boolean
   selectMode: boolean
   filterPanelOpen: boolean
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   'update-sort': [sort: LibrarySortKey]
   'update-cache-only': [value: boolean]
   'update-search-query': [query: string]
+  'update-creator-query': [query: string]
   'toggle-select-mode': []
   'toggle-filter-panel': []
   'set-view-mode': [mode: LibraryViewMode]
@@ -299,6 +301,11 @@ function onSortSelect(event: Event): void {
       v-if="filterPanelOpen"
       class="p-3.5 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3 text-[var(--text-xs)]"
     >
+      <label class="flex flex-wrap items-center gap-2">
+        {{ t('libraryFilters.creator') }}
+        <input type="search" :value="creatorQuery" class="rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1"
+          @input="emit('update-creator-query', ($event.target as HTMLInputElement).value)">
+      </label>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[var(--muted-foreground)] font-medium mr-1">{{ t('libraryFilters.readingStatus') }}</span>

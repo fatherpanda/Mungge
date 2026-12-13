@@ -49,6 +49,7 @@ docker compose ps
 ## 설치 후 관리
 
 - **상태와 로그** — `/api/health`에서 서버 상태를 확인하고, 시작에 실패하면 `docker compose logs manhwa-cloud`로 원인을 확인합니다.
+- **리버스 프록시** — 프록시를 쓰는 경우 `.env`의 `MANHWA_TRUSTED_PROXY_PATTERN`에 앱에서 보이는 프록시 IP만 매칭하는 정규식(예: `192[.]0[.]2[.]10`)을 설정합니다. 외부에서 받은 전달 헤더를 프록시에서 제거하고, 프록시가 확인한 클라이언트 주소와 접속 정보로 `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`를 넣도록 구성합니다. 기본값은 직접 접속용이며 전달 헤더를 사용하지 않습니다.
 - **중지와 백업** — `docker compose down`으로 서버를 중지합니다. 데이터베이스와 앱 데이터는 설치 폴더의 `data/`에 보관됩니다. 백업할 때는 이 폴더와 `.env`, 별도로 마운트한 만화 폴더도 챙기세요.
 - **비루트 컨테이너와 기존 볼륨 호환성 (NAS 업그레이드)** — 컨테이너는 비루트 `manhwa` 계정(기본 `UID:GID = 1000:1000`, `.env`의 `MANHWA_UID`/`MANHWA_GID`로 변경 가능)으로 실행됩니다. 이전 `root:root` 이미지에서 업그레이드할 때는 쓰기 경로(`data/db`, `data/cache`, `data/thumbnails`, `data/backups`, `data/local-storage`)의 소유권을 먼저 확인하고 필요 시 조정한 뒤 기동하세요:
   ```sh

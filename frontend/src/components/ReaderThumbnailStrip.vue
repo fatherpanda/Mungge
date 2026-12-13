@@ -6,6 +6,7 @@ import { getChapterPageThumbnailUrl } from '@/api/library'
 
 const props = defineProps<{
   chapterId: number
+  contentVersion?: number
   currentPage: number
   totalPages: number
 }>()
@@ -139,7 +140,7 @@ onBeforeUnmount(() => observer?.disconnect())
           <span class="relative flex h-20 w-full items-center justify-center overflow-hidden rounded-sm bg-[var(--reader-control-bg)] sm:h-28">
             <img
               v-if="requested.has(page) && !failed.has(page)"
-              :src="getChapterPageThumbnailUrl(chapterId, page)"
+              :src="getChapterPageThumbnailUrl(chapterId, page, contentVersion)"
               alt=""
               decoding="async"
               draggable="false"

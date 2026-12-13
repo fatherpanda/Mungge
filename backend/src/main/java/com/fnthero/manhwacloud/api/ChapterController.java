@@ -201,50 +201,51 @@ public class ChapterController {
     public ResponseEntity<byte[]> streamChapterPage(
             @PathVariable long id,
             @PathVariable int pageNum,
+            @RequestParam(required = false) Long version,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
             Authentication authentication
     ) {
-        ChapterEntity chapter = chapterRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
-        contentAccessService.assertCanAccessChapter(authentication, chapter);
-        ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Page not found: " + pageNum));
-
-        String checksumPrefix = (chapter.getOriginalChecksum() != null && chapter.getOriginalChecksum().length() >= 12)
-                ? chapter.getOriginalChecksum().substring(0, 12)
-                : String.valueOf(chapter.getId());
-        // Revalidate images cached before the page response started recording dimensions.
-        String etag = "\"ch-v2-" + chapter.getId() + "-p-" + pageNum + "-" + checksumPrefix + "\"";
+        ChapterEntity initial = contentAccessService.requireAccessibleChapter(authentication, id);
+        assertContentVersion(initial, version);
         CacheControl cacheControl = CacheControl.maxAge(24, TimeUnit.HOURS).cachePrivate();
-
+        String etag = "\"ch-v3-" + id + "-p-" + pageNum + "-" + initial.getContentVersion() + "\"";
         if (etag.equals(ifNoneMatch)) {
-            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .eTag(etag)
-                    .cacheControl(cacheControl)
-                    .build();
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(cacheControl).build();
         }
-
         try {
-            byte[] imageBytes = cacheResolver.withCachedChapter(id, cachedArchivePath -> {
-                ArchiveReader reader = archiveReaderFactory.getReader(cachedArchivePath);
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                reader.extractEntry(cachedArchivePath, page.getEntryName(), baos);
-                return baos.toByteArray();
+            PageImage image = cacheResolver.withCachedChapter(id, archive -> {
+                ChapterEntity chapter = contentAccessService.requireAccessibleChapter(authentication, id);
+                assertContentVersion(chapter, initial.getContentVersion());
+                ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Page not found: " + pageNum));
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                archiveReaderFactory.getReader(archive).extractEntry(archive, page.getEntryName(), output);
+                return new PageImage(page, output.toByteArray());
             });
-
-            // Persist dimensions and page thumbnail after releasing the chapter ReadLock.
-            storePageDimensions(page, imageBytes);
-            pageThumbnails.saveFromPage(page, imageBytes);
-
-            return ResponseEntity.ok()
-                    .contentType(resolveImageMediaType(page.getEntryName()))
-                    .contentLength(imageBytes.length)
-                    .eTag(etag)
-                    .cacheControl(cacheControl)
-                    .body(imageBytes);
+            var lock = cacheResolver.getChapterLock(id).readLock();
+            lock.lock();
+            try {
+                ChapterEntity current = contentAccessService.requireAccessibleChapter(authentication, id);
+                assertContentVersion(current, initial.getContentVersion());
+                storePageDimensions(image.page(), image.bytes());
+                pageThumbnails.saveFromPage(image.page(), image.bytes());
+            } finally {
+                lock.unlock();
+            }
+            return ResponseEntity.ok().contentType(resolveImageMediaType(image.page().getEntryName()))
+                    .contentLength(image.bytes().length).eTag(etag).cacheControl(cacheControl).body(image.bytes());
         } catch (IOException e) {
             log.error("Failed to extract page image for chapter {} page {}", id, pageNum, e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "페이지 이미지를 불러오지 못했습니다.", e);
+        }
+    }
+
+    private record PageImage(ChapterPageEntity page, byte[] bytes) {}
+
+    static void assertContentVersion(ChapterEntity chapter, Long version) {
+        if ((version != null && version != chapter.getContentVersion())
+                || (version == null && chapter.getContentVersion() > 1)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The chapter archive has changed");
         }
     }
 
@@ -264,13 +265,16 @@ public class ChapterController {
     public ResponseEntity<byte[]> getPageThumbnail(
             @PathVariable long id,
             @PathVariable int pageNum,
+            @RequestParam(required = false) Long version,
             Authentication authentication
     ) {
-        contentAccessService.requireAccessibleChapter(authentication, id);
+        ChapterEntity chapter = contentAccessService.requireAccessibleChapter(authentication, id);
+        assertContentVersion(chapter, version);
         ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Page not found: " + pageNum));
         try {
             byte[] image = pageThumbnails.readOrGenerate(page);
+            assertContentVersion(contentAccessService.requireAccessibleChapter(authentication, id), chapter.getContentVersion());
             MediaType mediaType = image.length >= 12 && image[8] == 'W' && image[9] == 'E'
                     && image[10] == 'B' && image[11] == 'P'
                     ? MediaType.valueOf("image/webp") : MediaType.IMAGE_JPEG;
@@ -333,6 +337,7 @@ public class ChapterController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + id));
         contentAccessService.assertCanAccessChapter(authentication, chapter);
 
+        assertContentVersion(chapter, request.contentVersion());
         if (request.expectedRevision() != null
                 && request.expectedRevision() != readingProgressRevisions.get(user.userId(), id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Reading progress has changed");
@@ -490,7 +495,8 @@ public class ChapterController {
             @Min(0) int currentPage,
             @Min(0) int totalPages,
             Boolean isCompleted,
-            @Min(0) Long expectedRevision
+            @Min(0) Long expectedRevision,
+            @Min(1) Long contentVersion
     ) {
     }
 }

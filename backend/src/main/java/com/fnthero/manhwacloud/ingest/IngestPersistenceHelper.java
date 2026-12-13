@@ -330,6 +330,9 @@ public class IngestPersistenceHelper {
                     return volumeRepository.save(v);
                 });
 
+        if (chapterRepository.existsByVolumeIdAndChapterNumberAndManuallyPlacedTrue(volume.getId(), chapterNumber)) {
+            throw new IllegalStateException("A manually registered chapter already occupies this number");
+        }
         ChapterEntity chapter = new ChapterEntity();
         chapter.setLibraryId(library.getId());
         chapter.setSeriesId(series.getId());
@@ -429,6 +432,12 @@ public class IngestPersistenceHelper {
     public void commitCloudSyncedChapter(long jobId, long chapterId, UploadResult uploadResult) {
         ChapterEntity chapter = chapterRepository.findById(chapterId)
                 .orElseThrow(() -> new IllegalArgumentException("Chapter not found: " + chapterId));
+        IngestJobEntity job = ingestJobRepository.findById(jobId)
+                .orElseThrow(() -> new IllegalArgumentException("Ingest job not found: " + jobId));
+        if (!java.util.Objects.equals(chapter.getOriginalChecksum(), job.getOriginalChecksum())
+                || !"LOCAL".equals(chapter.getStorageType()) || chapter.getGdriveFileId() != null) {
+            throw new IllegalStateException("The chapter original changed during cloud sync");
+        }
         String now = Instant.now().toString();
         chapter.setStorageType("GDRIVE_ENC");
         chapter.setGdriveFileId(uploadResult.gdriveFileId());
@@ -440,8 +449,6 @@ public class IngestPersistenceHelper {
         chapter.setLastAccessedAt(now);
         chapterRepository.save(chapter);
 
-        IngestJobEntity job = ingestJobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("IngestJob not found: " + jobId));
         job.setStatus("DONE");
         job.setErrorMessage(null);
         ingestJobRepository.save(job);

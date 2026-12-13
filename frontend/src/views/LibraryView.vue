@@ -70,6 +70,7 @@ const availableTags = computed<string[]>(() => {
 const activeFilterCount = computed(() => {
   let count = 0
   if (libraryStore.readStatus !== 'ALL') count += 1
+  if (libraryStore.creatorQuery.trim()) count += 1
   count += selectedStatuses.value.length
   count += selectedAgeRatings.value.length
   count += selectedTags.value.length
@@ -219,6 +220,7 @@ function buildCurrentCriteria(): SmartFilterCriteria {
   return {
     libraryId: libraryStore.activeLibraryId,
     query: libraryStore.searchQuery.trim() || null,
+    creator: libraryStore.creatorQuery.trim() || undefined,
     statuses: selectedStatuses.value.length > 0 ? [...selectedStatuses.value] : undefined,
     ageRatings: selectedAgeRatings.value.length > 0 ? [...selectedAgeRatings.value] : undefined,
     tags: selectedTags.value.length > 0 ? [...selectedTags.value] : undefined,
@@ -239,6 +241,7 @@ async function applySmartFilter(sf: SmartFilterItem, syncQuery = false): Promise
     const c = sf.criteria
     libraryStore.setActiveLibrary(c.libraryId ?? null)
     libraryStore.setSearchQuery(c.query ?? '')
+    libraryStore.creatorQuery = c.creator ?? ''
     selectedStatuses.value = c.statuses ? [...c.statuses] : []
     selectedAgeRatings.value = c.ageRatings ? [...c.ageRatings] : []
     selectedTags.value = c.tags ? [...c.tags] : []
@@ -411,7 +414,7 @@ watch(
 )
 
 watch(
-  () => libraryStore.searchQuery,
+  [() => libraryStore.searchQuery, () => libraryStore.creatorQuery],
   () => {
     if (isApplyingSmartFilter) return
     clearSelectedSmartFilter()
@@ -491,6 +494,7 @@ onUnmounted(() => {
       :sort-by="libraryStore.sortBy"
       :cache-only="libraryStore.cacheOnly"
       :search-query="libraryStore.searchQuery"
+      :creator-query="libraryStore.creatorQuery"
       :is-admin="authStore.isAdmin"
       :select-mode="selectMode"
       :filter-panel-open="filterPanelOpen"
@@ -512,6 +516,7 @@ onUnmounted(() => {
       @update-sort="onSortSelect"
       @update-cache-only="(val) => (libraryStore.cacheOnly = val)"
       @update-search-query="libraryStore.setSearchQuery"
+      @update-creator-query="libraryStore.creatorQuery = $event"
       @toggle-select-mode="toggleSelectMode"
       @toggle-filter-panel="filterPanelOpen = !filterPanelOpen"
       @set-view-mode="setViewMode"

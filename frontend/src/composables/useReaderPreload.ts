@@ -6,6 +6,7 @@ export interface UseReaderPreloadOptions {
   totalPages: Ref<number>
   getPageUrl: (chapterId: number, pageNumber: number) => string
   shouldPreloadPageImages?: () => boolean
+  onPagePreloaded?: (chapterId: number, pageNumber: number) => void
   onPrefetchNextChapter?: (chapterId: number) => Promise<void> | void
   /** 현재 페이지 기준 앞뒤 프리로드 반경 (기본 3페이지) */
   radius?: number
@@ -25,14 +26,24 @@ export function useReaderPreload(options: UseReaderPreloadOptions) {
   const prefetchedNext = ref(false)
   const prefetching = ref(false)
 
-  function preloadImage(url: string): void {
+  function preloadImage(chapterId: number, pageNumber: number, url: string): void {
     if (typeof window === 'undefined' || !url || preloadedUrls.has(url)) {
       return
     }
     preloadedUrls.add(url)
     const img = new Image()
     img.decoding = 'async'
+    let notified = false
+    const notifyLoaded = () => {
+      if (notified) return
+      notified = true
+      options.onPagePreloaded?.(chapterId, pageNumber)
+    }
+    img.onload = notifyLoaded
     img.src = url
+    if (img.complete && img.naturalWidth > 0) {
+      notifyLoaded()
+    }
   }
 
   function preloadAround(chapterId: number, page: number, total: number): void {
@@ -40,7 +51,7 @@ export function useReaderPreload(options: UseReaderPreloadOptions) {
     const start = Math.max(1, page - radius)
     const end = Math.min(total, page + radius)
     for (let p = start; p <= end; p += 1) {
-      preloadImage(options.getPageUrl(chapterId, p))
+      preloadImage(chapterId, p, options.getPageUrl(chapterId, p))
     }
   }
 

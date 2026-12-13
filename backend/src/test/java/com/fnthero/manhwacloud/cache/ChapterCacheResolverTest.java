@@ -1,6 +1,7 @@
 package com.fnthero.manhwacloud.cache;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -29,12 +30,31 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 class ChapterCacheResolverTest {
 
     @TempDir
     Path tempDir;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nested/book.cbz", "../book.cbz", ".", ".."})
+    void generatedPathsRequireAnArchiveBasename(String filename) {
+        AppProperties props = new AppProperties(tempDir.toString(), null, null, null, null);
+        ChapterCacheResolver resolver = new ChapterCacheResolver(null, null, props, null);
+        ChapterEntity chapter = new ChapterEntity();
+        chapter.setId(101L);
+        chapter.setLibraryId(1L);
+        chapter.setOriginalFilename(filename);
+        chapter.setStorageType("LOCAL");
+
+        assertThatThrownBy(() -> resolver.resolveChapterFilePath(chapter))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> resolver.resolveCloudCachePath(chapter))
+                .isInstanceOf(IllegalStateException.class);
+    }
 
     @Test
     void concurrentRequestsForSameChapterTriggerDownloadExactlyOnce() throws Exception {

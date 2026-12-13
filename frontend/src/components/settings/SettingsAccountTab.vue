@@ -12,7 +12,7 @@ const libraryViewDraft = ref(authStore.defaultLibraryView)
 const savingLibraryView = ref(false)
 const libraryViewFeedback = ref<{ message: string; failed: boolean } | null>(null)
 
-const opdsUrl = ref(`${window.location.origin}/opds/v1.2/catalog`)
+const opdsUrl = ref('')
 const newlyIssuedKey = ref<string | null>(null)
 const copying = ref(false)
 const regenerating = ref(false)
@@ -33,6 +33,7 @@ async function saveLibraryView(): Promise<void> {
 }
 
 async function handleCopyUrl(): Promise<void> {
+  if (!opdsUrl.value) return
   try {
     await navigator.clipboard.writeText(opdsUrl.value)
     copying.value = true
@@ -51,7 +52,7 @@ async function handleRegenerateKey(): Promise<void> {
     const res = await regenerateOpdsApiKey()
     newlyIssuedKey.value = res.apiKey
     if (res.opdsUrl) {
-      opdsUrl.value = res.opdsUrl
+      opdsUrl.value = new URL(new URL(res.opdsUrl).pathname, window.location.origin).href
     }
   } catch {
     notice.value = t('account.couldNotRegenerateTheOpdsApiKey')
@@ -136,13 +137,14 @@ async function handleRegenerateKey(): Promise<void> {
         <code
           class="flex-1 px-3 py-2 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] font-mono-code text-[var(--text-2xs)] truncate"
         >
-          {{ opdsUrl }}
+          {{ opdsUrl || t('account.generateCatalogUrl') }}
         </code>
         <button
           type="button"
           class="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center shrink-0"
           :title="copying ? t('common.copied') : t('account.copyUrl')"
           :aria-label="copying ? t('common.copied') : t('account.copyUrl')"
+          :disabled="!opdsUrl"
           @click="handleCopyUrl"
         >
           <AppIcon :name="copying ? 'check' : 'copy'" :size="15" />

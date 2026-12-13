@@ -51,6 +51,9 @@ public class ReaderSettingEntity {
     @Column(name = "webtoon_side_margin")
     private Integer webtoonSideMargin;
 
+    @Column(name = "fit_mode")
+    private String fitMode;
+
     @Column(name = "background_theme")
     private String backgroundTheme;
 

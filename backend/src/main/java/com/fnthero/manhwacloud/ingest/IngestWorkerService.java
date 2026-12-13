@@ -81,6 +81,10 @@ public class IngestWorkerService {
     private final ChapterCoverFileService coverFiles;
     private final AtomicBoolean scheduledScanRunning = new AtomicBoolean(false);
     private final ConcurrentHashMap<Long, ReentrantLock> libraryScanLocks = new ConcurrentHashMap<>();
+
+    ReentrantLock libraryScanLock(long libraryId) {
+        return libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+    }
     private final ExecutorService cleanupExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "manhwa-source-cleanup");
         t.setDaemon(true);
@@ -152,7 +156,7 @@ public class IngestWorkerService {
     }
 
     public List<IngestJobEntity> scanAndIngestLibrary(long libraryId) throws IOException {
-        ReentrantLock lock = libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+        ReentrantLock lock = libraryScanLock(libraryId);
         if (!lock.tryLock()) {
             log.debug("Skipping scheduled scan for library {}: scan already in progress", libraryId);
             return List.of();
@@ -172,7 +176,7 @@ public class IngestWorkerService {
     }
 
     public List<IngestJobEntity> scanAndIngestLibraryImmediate(long libraryId) throws IOException {
-        ReentrantLock lock = libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+        ReentrantLock lock = libraryScanLock(libraryId);
         lock.lock();
         try {
             return scanImmediately(persistence.getLibrary(libraryId));
@@ -182,7 +186,7 @@ public class IngestWorkerService {
     }
 
     public void scanWatchedDirectories(long libraryId, List<Path> directories) {
-        ReentrantLock lock = libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+        ReentrantLock lock = libraryScanLock(libraryId);
         lock.lock();
         try {
             LibraryEntity library = persistence.getLibrary(libraryId);
@@ -214,7 +218,7 @@ public class IngestWorkerService {
     }
 
     public LibraryScanReport scanLibraryWithReport(long libraryId) {
-        ReentrantLock lock = libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+        ReentrantLock lock = libraryScanLock(libraryId);
         lock.lock();
         try {
             Set<Long> existingSeries = persistence.getSeriesTitles(libraryId).keySet();
@@ -482,22 +486,12 @@ public class IngestWorkerService {
             }
             return completedJob;
         } catch (Exception e) {
-            if (!dbCommitted && storageProvider != null && uploadResult != null
-                    && uploadResult.storageType() == StorageType.GDRIVE_ENC
-                    && uploadResult.gdriveFileId() != null && !uploadResult.gdriveFileId().isBlank()) {
+            if (!dbCommitted && storageProvider != null && uploadResult != null) {
                 try {
-                    storageProvider.delete(new StorageLocation(
-                            StorageType.GDRIVE_ENC,
-                            null,
-                            uploadResult.gdriveFileId(),
-                            uploadResult.encryptedName(),
-                            uploadResult.keyId(),
-                            null
-                    ));
-                    log.info("Compensated remote GDrive file {} after DB commit failure", uploadResult.gdriveFileId());
+                    storageProvider.delete(new StorageLocation(uploadResult.storageType(), uploadResult.localPath(),
+                            uploadResult.gdriveFileId(), uploadResult.encryptedName(), uploadResult.keyId(), null));
                 } catch (Exception cleanupEx) {
-                    log.warn("Failed to compensate remote GDrive file {} after DB commit failure: {}",
-                            uploadResult.gdriveFileId(), cleanupEx.getMessage());
+                    log.warn("Failed to remove an uncommitted ingest object for job {}", job.getId(), cleanupEx);
                 }
             }
             persistence.markFailed(job.getId(), e.getMessage());
@@ -542,7 +536,7 @@ public class IngestWorkerService {
     }
 
     public int cleanupIngestedWatchSources(long libraryId) throws IOException {
-        ReentrantLock lock = libraryScanLocks.computeIfAbsent(libraryId, id -> new ReentrantLock());
+        ReentrantLock lock = libraryScanLock(libraryId);
         lock.lock();
         try {
             LibraryEntity library = persistence.getLibrary(libraryId);
@@ -689,7 +683,7 @@ public class IngestWorkerService {
         }
     }
 
-    private String generateCoverThumbnail(
+    String generateCoverThumbnail(
             long libraryId,
             ArchiveReader reader,
             Path archivePath,
@@ -742,7 +736,7 @@ public class IngestWorkerService {
                 .orElse(null);
     }
 
-    private static String detectFileFormat(String filename) {
+    static String detectFileFormat(String filename) {
         String lower = filename.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".cbr") || lower.endsWith(".rar")) {
             return "CBR";

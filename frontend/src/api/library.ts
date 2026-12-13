@@ -37,6 +37,7 @@ export type {
 export interface SeriesQueryParams {
   libraryId?: number
   query?: string
+  creator?: string
   cacheOnly?: boolean
   sort?: 'recent' | 'title' | 'progress'
   statuses?: PublicationStatus[]
@@ -55,6 +56,7 @@ export interface ProgressUpdatePayload {
   totalPages: number
   isCompleted?: boolean
   expectedRevision: number
+  contentVersion?: number
 }
 
 export async function getDashboard(options?: RequestOptions): Promise<DashboardResponse> {
@@ -105,6 +107,7 @@ export async function getSeriesList(
     ? {
         libraryId: params.libraryId,
         query: params.query || undefined,
+        creator: params.creator || undefined,
         cacheOnly: params.cacheOnly || undefined,
         sort: params.sort,
         statuses: params.statuses?.length ? params.statuses.join(',') : undefined,
@@ -148,12 +151,12 @@ export async function getChapterPages(
   return data
 }
 
-export function getChapterPageImageUrl(chapterId: number, pageNumber: number): string {
-  return `/api/chapters/${chapterId}/pages/${pageNumber}`
+export function getChapterPageImageUrl(chapterId: number, pageNumber: number, version?: number): string {
+  return `/api/chapters/${chapterId}/pages/${pageNumber}${version === undefined ? '' : `?version=${version}`}`
 }
 
-export function getChapterPageThumbnailUrl(chapterId: number, pageNumber: number): string {
-  return `${getChapterPageImageUrl(chapterId, pageNumber)}/thumbnail`
+export function getChapterPageThumbnailUrl(chapterId: number, pageNumber: number, version?: number): string {
+  return `${getChapterPageImageUrl(chapterId, pageNumber)}/thumbnail${version === undefined ? '' : `?version=${version}`}`
 }
 
 export function getCoverImageUrl(coverPath: string | null | undefined, version?: string | null): string | null {
@@ -293,10 +296,12 @@ export async function upsertBookmark(
   chapterId: number,
   pageNumber: number,
   label?: string,
+  contentVersion?: number,
 ): Promise<PageBookmark> {
   const { data } = await apiClient.post<PageBookmark>(`/chapters/${chapterId}/bookmarks`, {
     pageNumber,
     label,
+    contentVersion,
   })
   return data
 }

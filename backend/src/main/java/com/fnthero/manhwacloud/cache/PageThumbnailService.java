@@ -108,6 +108,10 @@ public class PageThumbnailService {
 
         // Always acquire the chapter cache lock before the thumbnail lock when both are needed.
         return cacheResolver.withCachedChapter(chapterId, archive -> {
+            if (!pageRepository.existsById(page.getId())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "The chapter archive has changed");
+            }
             lock.lock();
             try {
                 writePreview(page, output -> archiveReaders.getReader(archive).extractEntry(archive, page.getEntryName(), output));
@@ -209,6 +213,7 @@ public class PageThumbnailService {
                     } catch (IOException | RuntimeException e) {
                         log.warn("Cannot delete Drive preview bundle for chapter {}", chapterId, e);
                     }
+                    bundleRepository.delete(bundle);
                 });
             }
             Path directory = chapterDirectory(chapterId);

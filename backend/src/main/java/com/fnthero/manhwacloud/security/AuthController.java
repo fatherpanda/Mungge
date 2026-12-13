@@ -227,7 +227,7 @@ public class AuthController {
         String token = jwtTokenService.createToken(user);
         ResponseCookie cookie = ResponseCookie.from(JwtTokenService.AUTH_COOKIE_NAME, token)
                 .httpOnly(true)
-                .secure(isSecureRequest(request))
+                .secure(request.isSecure())
                 .sameSite("Lax")
                 .path("/")
                 .maxAge(JwtTokenService.TOKEN_TTL)
@@ -238,20 +238,12 @@ public class AuthController {
     private void clearAuthCookie(HttpServletRequest request, HttpServletResponse response) {
         ResponseCookie cookie = ResponseCookie.from(JwtTokenService.AUTH_COOKIE_NAME, "")
                 .httpOnly(true)
-                .secure(isSecureRequest(request))
+                .secure(request.isSecure())
                 .sameSite("Lax")
                 .path("/")
                 .maxAge(0)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-    }
-
-    private static boolean isSecureRequest(HttpServletRequest request) {
-        if (request.isSecure()) {
-            return true;
-        }
-        String proto = request.getHeader("X-Forwarded-Proto");
-        return "https".equalsIgnoreCase(proto);
     }
 
     private static AuthenticatedUser requirePrincipal(Authentication authentication) {
@@ -261,7 +253,7 @@ public class AuthController {
         return principal;
     }
 
-    private static String sha256Hex(String value) {
+    public static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);

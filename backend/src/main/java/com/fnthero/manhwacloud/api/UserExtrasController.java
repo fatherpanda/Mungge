@@ -167,13 +167,15 @@ public class UserExtrasController {
     }
 
     @PostMapping("/api/chapters/{chapterId}/bookmarks")
+    @org.springframework.transaction.annotation.Transactional
     public BookmarkDto upsertBookmark(
             @PathVariable long chapterId,
             @Valid @RequestBody BookmarkRequest request,
             Authentication authentication
     ) {
         long userId = requireUserId(authentication);
-        contentAccessService.requireAccessibleChapter(authentication, chapterId);
+        ChapterController.assertContentVersion(
+                contentAccessService.requireAccessibleChapter(authentication, chapterId), request.contentVersion());
         PageBookmarkEntity entity = bookmarkRepository
                 .findByUserIdAndChapterIdAndPageNumber(userId, chapterId, request.pageNumber())
                 .orElseGet(PageBookmarkEntity::new);
@@ -403,7 +405,7 @@ public class UserExtrasController {
         return user.userId();
     }
 
-    public record BookmarkRequest(@Min(1) int pageNumber, String label) {
+    public record BookmarkRequest(@Min(1) int pageNumber, String label, @Min(1) Long contentVersion) {
     }
 
     public record BookmarkDto(

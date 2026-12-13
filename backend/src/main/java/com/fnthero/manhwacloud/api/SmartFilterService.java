@@ -417,6 +417,7 @@ public class SmartFilterService {
                 ? criteria.readStatus().trim().toUpperCase(Locale.ROOT)
                 : "ALL";
         boolean cacheOnly = Boolean.TRUE.equals(criteria.cacheOnly());
+        String creator = criteria.creator() == null ? null : criteria.creator().toLowerCase(Locale.ROOT);
 
         List<SeriesEntity> matched = new ArrayList<>();
         for (SeriesEntity series : context.allSeries()) {
@@ -426,6 +427,10 @@ public class SmartFilterService {
 
             List<String> seriesTags = context.tagsBySeries().getOrDefault(series.getId(), List.of());
             if (queryLower != null && !matchesQuery(series, seriesTags, queryLower)) {
+                continue;
+            }
+            if (creator != null && !containsIgnoreCase(series.getAuthor(), creator)
+                    && !containsIgnoreCase(series.getArtist(), creator)) {
                 continue;
             }
             if (!statusesLower.isEmpty() && !matchesEnumFilter(series.getPublicationStatus(), statusesLower)) {
@@ -610,7 +615,8 @@ public class SmartFilterService {
                 tags,
                 readStatus,
                 cacheOnly,
-                sort
+                sort,
+                raw.creator() == null || raw.creator().isBlank() ? null : raw.creator().strip()
         );
     }
 

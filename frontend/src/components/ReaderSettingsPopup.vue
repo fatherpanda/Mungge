@@ -4,9 +4,11 @@ import { computed, ref } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type {
   PageEffect,
+  PageFitMode,
   PageSize,
   ReadDirection,
   ReaderScopeType,
+  ReaderDeviceKey,
   ReaderSettingKey,
   ReaderSettingSources,
   ResolvedReaderSettings,
@@ -18,6 +20,7 @@ const props = withDefaults(
     settings: ResolvedReaderSettings
     sources: ReaderSettingSources
     saving?: boolean
+    deviceKey: ReaderDeviceKey
   }>(),
   {
     saving: false,
@@ -29,6 +32,8 @@ const emit = defineEmits<{
   'update-field': [key: ReaderSettingKey, value: ResolvedReaderSettings[ReaderSettingKey]]
   'reset-field': [key: ReaderSettingKey]
   'set-cover': []
+  'select-device': [key: ReaderDeviceKey]
+  'clear-device': []
 }>()
 
 const directionOptions = computed<{ value: ReadDirection; label: string }[]>(() => [
@@ -40,6 +45,12 @@ const directionOptions = computed<{ value: ReadDirection; label: string }[]>(() 
 const pageSizeOptions = computed<{ value: PageSize; label: string }[]>(() => [
   { value: 1, label: t('readerSettings.singlePage') },
   { value: 2, label: t('readerSettings.twoPageSpread') },
+])
+
+const fitModeOptions = computed<{ value: PageFitMode; label: string }[]>(() => [
+  { value: 'screen', label: t('readerSettings.fitScreen') },
+  { value: 'height', label: t('readerSettings.fitHeight') },
+  { value: 'width', label: t('readerSettings.fitWidth') },
 ])
 
 const effectOptions = computed<{ value: PageEffect; label: string }[]>(() => [
@@ -128,6 +139,19 @@ function onWebtoonSliderChange(event: Event): void {
       ref="dialogRef"
       class="relative w-full max-w-[var(--modal-max-width)] rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] text-[var(--reader-text)] border border-[var(--reader-popup-border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--text-xs)] max-h-[90vh] overflow-y-auto"
     >
+      <label class="flex flex-wrap items-center gap-2 text-sm">
+        {{ t('readerSettings.deviceProfile') }}
+        <select :value="deviceKey" :disabled="saving" class="rounded border border-[var(--reader-popup-border)] bg-[var(--reader-control-bg)] px-2 py-1"
+          @change="emit('select-device', ($event.target as HTMLSelectElement).value as ReaderDeviceKey)">
+          <option value="DEFAULT">{{ t('readerSettings.deviceDefault') }}</option>
+          <option value="PHONE">{{ t('readerSettings.devicePhone') }}</option>
+          <option value="TABLET">{{ t('readerSettings.deviceTablet') }}</option>
+          <option value="PC">PC</option>
+        </select>
+        <button v-if="deviceKey !== 'DEFAULT'" type="button" :disabled="saving" class="underline" @click="emit('clear-device')">
+          {{ t('readerSettings.clearDeviceProfile') }}
+        </button>
+      </label>
       <!-- Header -->
       <div class="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--reader-chrome-border)]">
         <div>
@@ -226,45 +250,87 @@ function onWebtoonSliderChange(event: Event): void {
           </div>
         </div>
 
-        <!-- Page Size (Paged Mode) -->
-        <div v-if="!isWebtoonMode" class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.pageLayout') }}</span>
-            <div class="flex items-center gap-1.5">
-              <span
-                class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
-                :style="scopeStyle(sources.pageSize)"
-              >
-                {{ scopeLabel(sources.pageSize) }}
-              </span>
+        <!-- Page Size & Fit Mode (Paged Mode) -->
+        <template v-if="!isWebtoonMode">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.pageLayout') }}</span>
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
+                  :style="scopeStyle(sources.pageSize)"
+                >
+                  {{ scopeLabel(sources.pageSize) }}
+                </span>
+                <button
+                  v-if="sources.pageSize !== 'LIBRARY'"
+                  type="button"
+                  class="text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)] underline underline-offset-2"
+                  :disabled="saving"
+                  @click="emit('reset-field', 'pageSize')"
+                >
+                  {{ t('readerSettings.restore') }}
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
               <button
-                v-if="sources.pageSize !== 'LIBRARY'"
+                v-for="opt in pageSizeOptions"
+                :key="opt.value"
                 type="button"
-                class="text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)] underline underline-offset-2"
-                :disabled="saving"
-                @click="emit('reset-field', 'pageSize')"
+                class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
+                :class="
+                  settings.pageSize === opt.value
+                    ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
+                    : 'bg-[var(--reader-control-bg)] border-[var(--reader-control-border)] text-[var(--reader-text)] hover:bg-[var(--reader-control-hover)]'
+                "
+                @click="emit('update-field', 'pageSize', opt.value)"
               >
-                {{ t('readerSettings.restore') }}
+                {{ opt.label }}
               </button>
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              v-for="opt in pageSizeOptions"
-              :key="opt.value"
-              type="button"
-              class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
-              :class="
-                settings.pageSize === opt.value
-                  ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
-                  : 'bg-[var(--reader-control-bg)] border-[var(--reader-control-border)] text-[var(--reader-text)] hover:bg-[var(--reader-control-hover)]'
-              "
-              @click="emit('update-field', 'pageSize', opt.value)"
-            >
-              {{ opt.label }}
-            </button>
+
+          <!-- Page Fit Mode (Paged Mode) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-[var(--reader-text-muted)]">{{ t('readerSettings.fitMode') }}</span>
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[var(--text-2xs)] font-medium"
+                  :style="scopeStyle(sources.fitMode)"
+                >
+                  {{ scopeLabel(sources.fitMode) }}
+                </span>
+                <button
+                  v-if="sources.fitMode !== 'LIBRARY'"
+                  type="button"
+                  class="text-[var(--text-2xs)] text-[var(--link)] hover:text-[var(--link-hover)] underline underline-offset-2"
+                  :disabled="saving"
+                  @click="emit('reset-field', 'fitMode')"
+                >
+                  {{ t('readerSettings.restore') }}
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="opt in fitModeOptions"
+                :key="opt.value"
+                type="button"
+                class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
+                :class="
+                  settings.fitMode === opt.value
+                    ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
+                    : 'bg-[var(--reader-control-bg)] border-[var(--reader-control-border)] text-[var(--reader-text)] hover:bg-[var(--reader-control-hover)]'
+                "
+                @click="emit('update-field', 'fitMode', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
           </div>
-        </div>
+        </template>
 
         <!-- Webtoon Side Margin (TB Mode) -->
         <div

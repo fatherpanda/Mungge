@@ -1,6 +1,7 @@
 import apiClient from './client'
 import type {
   ReaderScopeType,
+  ReaderDeviceKey,
   ReaderSettingsUpsertPayload,
   ResolvedReaderSettings,
   ResolvedReaderSettingsResponse,
@@ -8,10 +9,11 @@ import type {
 
 export async function resolveReaderSettings(
   chapterId: number,
+  deviceKey?: ReaderDeviceKey,
 ): Promise<ResolvedReaderSettingsResponse | ResolvedReaderSettings> {
   const { data } = await apiClient.get<ResolvedReaderSettingsResponse | ResolvedReaderSettings>(
     '/reader-settings/resolve',
-    { params: { chapterId } },
+    { params: { chapterId, deviceKey } },
   )
   return data
 }
@@ -24,6 +26,7 @@ export async function deleteReaderSettings(params: {
   scopeType: ReaderScopeType
   scopeId: number
   isPublic?: boolean
+  deviceKey?: ReaderDeviceKey
 }): Promise<void> {
   await apiClient.delete('/reader-settings', { params })
 }

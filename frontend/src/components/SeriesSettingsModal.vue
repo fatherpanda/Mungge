@@ -2,7 +2,7 @@
 import { t } from '@/i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { Translation } from 'vue-i18n'
-import type { PageEffect, PageSize, ReadDirection, ResolvedReaderSettings } from '@/types/models'
+import type { PageEffect, PageFitMode, PageSize, ReadDirection, ResolvedReaderSettings } from '@/types/models'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 
 const props = withDefaults(
@@ -34,6 +34,12 @@ const pageSizeOptions = computed<{ value: PageSize; label: string }[]>(() => [
   { value: 2, label: t('readerSettings.twoPageSpread') },
 ])
 
+const fitModeOptions = computed<{ value: PageFitMode; label: string }[]>(() => [
+  { value: 'screen', label: t('readerSettings.fitScreen') },
+  { value: 'height', label: t('readerSettings.fitHeight') },
+  { value: 'width', label: t('readerSettings.fitWidth') },
+])
+
 const effectOptions = computed<{ value: PageEffect; label: string }[]>(() => [
   { value: 'slide', label: t('readerSettings.slide') },
   { value: 'fade', label: t('readerSettings.fade') },
@@ -43,11 +49,13 @@ const effectOptions = computed<{ value: PageEffect; label: string }[]>(() => [
 const form = reactive<{
   readDirection: ReadDirection
   pageSize: PageSize
+  fitMode: PageFitMode
   webtoonSideMargin: number
   pageEffect: PageEffect
 }>({
   readDirection: 'RTL',
   pageSize: 2,
+  fitMode: 'screen',
   webtoonSideMargin: 0,
   pageEffect: 'slide',
 })
@@ -55,6 +63,7 @@ const form = reactive<{
 function syncFromProps(): void {
   form.readDirection = props.modelValue.readDirection ?? 'RTL'
   form.pageSize = props.modelValue.pageSize ?? 2
+  form.fitMode = props.modelValue.fitMode ?? 'screen'
   form.webtoonSideMargin = props.modelValue.webtoonSideMargin ?? 0
   form.pageEffect = props.modelValue.pageEffect ?? 'slide'
 }
@@ -82,6 +91,9 @@ function handleSave(): void {
     readDirection: form.readDirection,
     pageSize: form.readDirection === 'TB' ? 1 : form.pageSize,
     pageEffect: form.pageEffect,
+  }
+  if (form.readDirection !== 'TB') {
+    payload.fitMode = form.fitMode
   }
   if (form.readDirection === 'TB' && form.webtoonSideMargin !== (props.modelValue.webtoonSideMargin ?? 0)) {
     payload.webtoonSideMargin = form.webtoonSideMargin
@@ -149,26 +161,48 @@ function handleSave(): void {
             </div>
           </div>
 
-          <!-- Page Size (Hidden in TB mode) -->
-          <div v-if="form.readDirection !== 'TB'" class="space-y-1.5">
-            <label class="block text-[var(--muted-foreground)] font-medium">{{ t('seriesSettings.pageView') }}</label>
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                v-for="opt in pageSizeOptions"
-                :key="opt.value"
-                type="button"
-                class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
-                :class="
-                  form.pageSize === opt.value
-                    ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
-                    : 'bg-[var(--background)] border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--card-hover)]'
-                "
-                @click="form.pageSize = opt.value"
-              >
-                {{ opt.label }}
-              </button>
+          <!-- Page Size & Fit Mode (Hidden in TB mode) -->
+          <template v-if="form.readDirection !== 'TB'">
+            <div class="space-y-1.5">
+              <label class="block text-[var(--muted-foreground)] font-medium">{{ t('seriesSettings.pageView') }}</label>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  v-for="opt in pageSizeOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
+                  :class="
+                    form.pageSize === opt.value
+                      ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
+                      : 'bg-[var(--background)] border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--card-hover)]'
+                  "
+                  @click="form.pageSize = opt.value"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
             </div>
-          </div>
+
+            <div class="space-y-1.5">
+              <label class="block text-[var(--muted-foreground)] font-medium">{{ t('readerSettings.fitMode') }}</label>
+              <div class="grid grid-cols-3 gap-2">
+                <button
+                  v-for="opt in fitModeOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="py-2 rounded-[var(--radius-sm)] border text-center transition-colors"
+                  :class="
+                    form.fitMode === opt.value
+                      ? 'bg-[var(--primary)] border-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
+                      : 'bg-[var(--background)] border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--card-hover)]'
+                  "
+                  @click="form.fitMode = opt.value"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+          </template>
 
           <!-- Webtoon Side Margin (TB Mode) -->
           <div v-else class="space-y-1.5">

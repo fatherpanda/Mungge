@@ -24,30 +24,53 @@ body {
   scrollbar-width: none;
 }
 
-.page-fade {
-  animation: pageFadeIn var(--duration-normal) var(--ease-out);
+.paged-slide-left-enter-active,
+.paged-slide-left-leave-active,
+.paged-slide-right-enter-active,
+.paged-slide-right-leave-active {
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
-.page-slide {
-  animation: pageSlideIn var(--duration-normal) var(--ease-out);
+.paged-slide-left-enter-from {
+  transform: translate3d(100vw, 0, 0);
+  opacity: 0.85;
 }
 
-@keyframes pageFadeIn {
-  from {
-    opacity: 0.25;
-  }
-  to {
-    opacity: 1;
-  }
+.paged-slide-left-leave-to {
+  transform: translate3d(-100vw, 0, 0);
+  opacity: 0.7;
 }
 
-@keyframes pageSlideIn {
-  from {
-    opacity: 0.4;
-    transform: translateX(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
+.paged-slide-right-enter-from {
+  transform: translate3d(-100vw, 0, 0);
+  opacity: 0.85;
+}
+
+.paged-slide-right-leave-to {
+  transform: translate3d(100vw, 0, 0);
+  opacity: 0.7;
+}
+
+.paged-fade-enter-active,
+.paged-fade-leave-active {
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+.paged-fade-enter-from,
+.paged-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paged-slide-left-enter-active,
+  .paged-slide-left-leave-active,
+  .paged-slide-right-enter-active,
+  .paged-slide-right-leave-active,
+  .paged-fade-enter-active,
+  .paged-fade-leave-active {
+    transition: none;
   }
 }

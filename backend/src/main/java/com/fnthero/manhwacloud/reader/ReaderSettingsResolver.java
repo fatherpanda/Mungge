@@ -40,6 +40,11 @@ public class ReaderSettingsResolver {
 
     @Transactional(readOnly = true)
     public ResolvedResponse resolveForChapter(long chapterId, long userId) {
+        return resolveForChapter(chapterId, userId, DEFAULT_DEVICE_KEY);
+    }
+
+    @Transactional(readOnly = true)
+    public ResolvedResponse resolveForChapter(long chapterId, long userId, String deviceKey) {
         ChapterEntity chapter = chapterRepository.findById(chapterId)
                 .orElseThrow(() -> new IllegalArgumentException("Chapter not found: " + chapterId));
         LibraryEntity library = libraryRepository.findById(chapter.getLibraryId()).orElse(null);
@@ -56,6 +61,10 @@ public class ReaderSettingsResolver {
         if (userId > 0) {
             findSetting("SERIES", chapter.getSeriesId(), userId)
                     .ifPresent(s -> state.apply(s, "SERIES"));
+            if (!DEFAULT_DEVICE_KEY.equals(deviceKey)) {
+                findSetting("SERIES", chapter.getSeriesId(), userId, deviceKey)
+                        .ifPresent(s -> state.apply(s, "SERIES"));
+            }
         }
         // 4. CHAPTER (shared userId=0)
         findSetting("CHAPTER", chapter.getId(), SHARED_USER_ID)
@@ -64,6 +73,10 @@ public class ReaderSettingsResolver {
         if (userId > 0) {
             findSetting("CHAPTER", chapter.getId(), userId)
                     .ifPresent(s -> state.apply(s, "CHAPTER"));
+            if (!DEFAULT_DEVICE_KEY.equals(deviceKey)) {
+                findSetting("CHAPTER", chapter.getId(), userId, deviceKey)
+                        .ifPresent(s -> state.apply(s, "CHAPTER"));
+            }
         }
 
         return state.toResponse();
@@ -96,6 +109,8 @@ public class ReaderSettingsResolver {
             String pageEffect,
             Integer webtoonSideMargin,
             boolean clearWebtoonSideMargin,
+            String fitMode,
+            boolean clearFitMode,
             String backgroundTheme
     ) {
         ReaderSettingEntity entity = findSetting(scopeType, scopeId, userId)
@@ -123,6 +138,9 @@ public class ReaderSettingsResolver {
         if (webtoonSideMargin != null || clearWebtoonSideMargin) {
             entity.setWebtoonSideMargin(webtoonSideMargin);
         }
+        if (fitMode != null || clearFitMode) {
+            entity.setFitMode(fitMode);
+        }
         if (backgroundTheme != null) {
             entity.setBackgroundTheme(backgroundTheme);
         }
@@ -134,10 +152,38 @@ public class ReaderSettingsResolver {
         findSetting(scopeType, scopeId, userId).ifPresent(settingRepository::delete);
     }
 
+    @Transactional
+    public void saveProfile(String scopeType, long scopeId, long userId, String deviceKey,
+            Integer pageSize, boolean updatePageSize, String fitMode, boolean updateFitMode) {
+        ReaderSettingEntity row = findSetting(scopeType, scopeId, userId, deviceKey)
+                .orElseGet(() -> {
+                    ReaderSettingEntity created = new ReaderSettingEntity();
+                    created.setScopeType(scopeType);
+                    created.setScopeId(scopeId);
+                    created.setUserId(userId);
+                    created.setDeviceKey(deviceKey);
+                    return created;
+                });
+        if (updatePageSize) row.setPageSize(pageSize);
+        if (updateFitMode) row.setFitMode(fitMode);
+        if (row.getPageSize() == null && row.getFitMode() == null) {
+            if (row.getId() != null) settingRepository.delete(row);
+        } else {
+            settingRepository.save(row);
+        }
+    }
+
+    @Transactional
+    public void deleteProfile(String scopeType, long scopeId, long userId, String deviceKey) {
+        findSetting(scopeType, scopeId, userId, deviceKey).ifPresent(settingRepository::delete);
+    }
+
     private Optional<ReaderSettingEntity> findSetting(String scopeType, long scopeId, long userId) {
-        return settingRepository.findByScopeTypeAndScopeIdAndUserIdAndDeviceKey(
-                scopeType, scopeId, userId, DEFAULT_DEVICE_KEY
-        );
+        return findSetting(scopeType, scopeId, userId, DEFAULT_DEVICE_KEY);
+    }
+
+    private Optional<ReaderSettingEntity> findSetting(String scopeType, long scopeId, long userId, String deviceKey) {
+        return settingRepository.findByScopeTypeAndScopeIdAndUserIdAndDeviceKey(scopeType, scopeId, userId, deviceKey);
     }
 
     private static final class MutableState {
@@ -146,6 +192,7 @@ public class ReaderSettingsResolver {
         boolean firstPageSingle;
         String pageEffect;
         int webtoonSideMargin;
+        String fitMode;
         String backgroundTheme;
 
         String readDirectionSource = "LIBRARY";
@@ -153,6 +200,7 @@ public class ReaderSettingsResolver {
         String firstPageSingleSource = "LIBRARY";
         String pageEffectSource = "LIBRARY";
         String webtoonSideMarginSource = "LIBRARY";
+        String fitModeSource = "LIBRARY";
         String backgroundThemeSource = "LIBRARY";
 
         static MutableState defaultsForLibrary(LibraryEntity library) {
@@ -163,6 +211,7 @@ public class ReaderSettingsResolver {
             s.pageSize = 1;
             s.firstPageSingle = true;
             s.pageEffect = "slide";
+            s.fitMode = "screen";
             s.backgroundTheme = "dark";
             return s;
         }
@@ -188,6 +237,10 @@ public class ReaderSettingsResolver {
                 this.webtoonSideMargin = entity.getWebtoonSideMargin();
                 this.webtoonSideMarginSource = scopeSource;
             }
+            if (entity.getFitMode() != null) {
+                this.fitMode = entity.getFitMode();
+                this.fitModeSource = scopeSource;
+            }
             if (entity.getBackgroundTheme() != null) {
                 this.backgroundTheme = entity.getBackgroundTheme();
                 this.backgroundThemeSource = scopeSource;
@@ -196,13 +249,14 @@ public class ReaderSettingsResolver {
 
         ResolvedResponse toResponse() {
             return new ResolvedResponse(
-                    new ResolvedSettings(readDirection, pageSize, firstPageSingle, pageEffect, webtoonSideMargin, backgroundTheme),
+                    new ResolvedSettings(readDirection, pageSize, firstPageSingle, pageEffect, webtoonSideMargin, fitMode, backgroundTheme),
                     new SettingSources(
                             readDirectionSource,
                             pageSizeSource,
                             firstPageSingleSource,
                             pageEffectSource,
                             webtoonSideMarginSource,
+                            fitModeSource,
                             backgroundThemeSource
                     )
             );
@@ -215,6 +269,7 @@ public class ReaderSettingsResolver {
             boolean firstPageSingle,
             String pageEffect,
             int webtoonSideMargin,
+            String fitMode,
             String backgroundTheme
     ) {
     }
@@ -225,6 +280,7 @@ public class ReaderSettingsResolver {
             String firstPageSingle,
             String pageEffect,
             String webtoonSideMargin,
+            String fitMode,
             String backgroundTheme
     ) {
     }

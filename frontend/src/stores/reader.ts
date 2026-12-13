@@ -168,6 +168,7 @@ export const useReaderStore = defineStore('reader', () => {
           totalPages: total,
           isCompleted: page >= total || (preserveCompletion && snapshot.progress?.isCompleted === true),
           expectedRevision: snapshot.revision,
+          ...(chapter.contentVersion === undefined ? {} : { contentVersion: chapter.contentVersion }),
         }, keepalive)
         snapshot.progress = progress
         snapshot.revision = progress.revision ?? snapshot.revision

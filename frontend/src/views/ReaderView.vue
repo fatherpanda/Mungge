@@ -15,6 +15,17 @@ import { useReaderInput, type StageZone } from '@/composables/useReaderInput'
 import { useChapterDownloadPolling } from '@/composables/useChapterDownloadPolling'
 import { useWebtoonPosition } from '@/composables/useWebtoonPosition'
 import {
+  canWheelPanViewport,
+  resolveDragScrollAlign,
+  resolveDragSlideDirection,
+  resolveNavigationSlideDirection,
+  resolvePagedTransitionName,
+  usePagedStagePan,
+  type PagedDragSlideDirection,
+  type PagedEdgeTurnSide,
+  type PagedScrollAlign,
+} from '@/composables/usePagedStagePan'
+import {
   deleteBookmark,
   getBookmarks,
   getChapterDownloadStatus,
@@ -132,17 +143,31 @@ const currentPageBookmark = computed(
 )
 
 // Mobile Touch Swipe & Pinch Zoom state
+const pagedViewport = ref<HTMLElement | null>(null)
 const zoomScale = ref(1)
 const panX = ref(0)
 const panY = ref(0)
 let touchStartX = 0
 let touchStartY = 0
 let touchStartTime = 0
+let touchStartScrollTop = 0
 let initialPinchDistance = 0
 let initialPinchScale = 1
 let lastPanX = 0
 let lastPanY = 0
 let isPinching = false
+let needsPagedScrollReset = true
+let pendingPagedScrollAlign: PagedScrollAlign | null = null
+let pagedScrollResetRaf: number | null = null
+
+function clearPagedScrollResetState(): void {
+  needsPagedScrollReset = false
+  pendingPagedScrollAlign = null
+  if (pagedScrollResetRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pagedScrollResetRaf)
+    pagedScrollResetRaf = null
+  }
+}
 
 function resetZoom(): void {
   zoomScale.value = 1
@@ -158,6 +183,8 @@ function getTouchDistance(touches: TouchList): number {
 
 function handleStageTouchStart(event: TouchEvent): void {
   if (event.touches.length === 2) {
+    cancelPagedDrag()
+    clearPointerEdgePull()
     isPinching = true
     initialPinchDistance = getTouchDistance(event.touches)
     initialPinchScale = zoomScale.value
@@ -168,6 +195,7 @@ function handleStageTouchStart(event: TouchEvent): void {
     touchStartX = event.touches[0].clientX
     touchStartY = event.touches[0].clientY
     touchStartTime = Date.now()
+    touchStartScrollTop = pagedViewport.value?.scrollTop ?? 0
     lastPanX = panX.value
     lastPanY = panY.value
   }
@@ -189,6 +217,8 @@ function handleStageTouchMove(event: TouchEvent): void {
     event.preventDefault()
     panX.value = lastPanX + (event.touches[0].clientX - touchStartX)
     panY.value = lastPanY + (event.touches[0].clientY - touchStartY)
+  } else if (event.touches.length === 1 && !isPinching && settings.value.fitMode === 'width') {
+    clearPagedScrollResetState()
   }
 }
 
@@ -202,13 +232,27 @@ function handleStageTouchEnd(event: TouchEvent): void {
     }
     return
   }
-  if (zoomScale.value > 1.05 || event.changedTouches.length !== 1) return
+  // Height-fit swipes already moved or turned the page in the pointer handlers.
+  if (settings.value.fitMode === 'height' || zoomScale.value > 1.05 || event.changedTouches.length !== 1) {
+    return
+  }
   const dx = event.changedTouches[0].clientX - touchStartX
   const dy = event.changedTouches[0].clientY - touchStartY
+  if (
+    settings.value.fitMode === 'width' &&
+    pagedViewport.value &&
+    Math.abs(pagedViewport.value.scrollTop - touchStartScrollTop) > 8
+  ) {
+    return
+  }
   const elapsed = Date.now() - touchStartTime
   if (elapsed < 600 && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-    stepBySide(dx > 0 ? 'left' : 'right')
+    stepByDragSide(dx > 0 ? 'left' : 'right')
   }
+}
+
+function handleStageTouchCancel(): void {
+  isPinching = false
 }
 
 function handleStageDoubleClick(): void {
@@ -231,7 +275,7 @@ async function handleToggleBookmark(): Promise<void> {
       chapterBookmarks.value = chapterBookmarks.value.filter((b) => b.id !== existing.id)
       showToast(t('reader.removedTheBookmarkFromPage', { page }))
     } else {
-      const created = await upsertBookmark(targetId, page)
+      const created = await upsertBookmark(targetId, page, undefined, archiveVersion(targetId))
       if (targetId !== chapterId.value) return
       chapterBookmarks.value = [...chapterBookmarks.value, created]
       showToast(t('reader.bookmarkedPage', { page }))
@@ -328,6 +372,9 @@ const {
   sources,
   saving: savingSettings,
   settingSummaryBadge,
+  deviceKey,
+  selectDevice,
+  clearDeviceOverrides,
   loadResolvedSettings,
   updateField,
   resetField,
@@ -339,6 +386,235 @@ const {
     showToast(label)
   },
   onError: (msg) => showToast(msg),
+})
+
+const fitModeRef = computed(() => settings.value.fitMode)
+const readDirectionRef = computed(() => settings.value.readDirection)
+const dragSlideOverride = ref<PagedDragSlideDirection | null>(null)
+const lastSlideDirection = ref<PagedDragSlideDirection>('slideLeft')
+let isDragPageTurn = false
+let leavingScrollLeft = 0
+let leavingScrollTop = 0
+let leavingPullX = 0
+let leavingBaseLeft = 0
+let leavingBaseTop = 0
+let leavingFrameEl: HTMLElement | null = null
+
+function clearDragSlideOverride(): void {
+  dragSlideOverride.value = null
+}
+
+function captureLeavingStageSnapshot(): void {
+  leavingScrollLeft = pagedViewport.value?.scrollLeft ?? 0
+  leavingScrollTop = pagedViewport.value?.scrollTop ?? 0
+  leavingPullX = activeEdgePullX.value
+}
+
+function syncLeavingFrameScrollOffset(): void {
+  if (!leavingFrameEl || !leavingFrameEl.isConnected || !pagedViewport.value) return
+  leavingFrameEl.style.left = `${leavingBaseLeft + (pagedViewport.value.scrollLeft - leavingScrollLeft)}px`
+  leavingFrameEl.style.top = `${leavingBaseTop + (pagedViewport.value.scrollTop - leavingScrollTop)}px`
+}
+
+function handlePagedBeforeLeave(el: Element): void {
+  const htmlEl = el as HTMLElement
+  const spreadEl = htmlEl.firstElementChild as HTMLElement | null
+  if (spreadEl && leavingPullX !== 0) {
+    spreadEl.style.transition = 'none'
+    spreadEl.style.transform = `translate3d(${leavingPullX}px, 0, 0)`
+  }
+  leavingBaseLeft = htmlEl.offsetLeft
+  leavingBaseTop = htmlEl.offsetTop
+  const rectWidth = htmlEl.offsetWidth
+  const rectHeight = htmlEl.offsetHeight
+  htmlEl.style.position = 'absolute'
+  htmlEl.style.top = `${leavingBaseTop}px`
+  htmlEl.style.left = `${leavingBaseLeft}px`
+  htmlEl.style.width = `${rectWidth}px`
+  htmlEl.style.height = `${rectHeight}px`
+  htmlEl.style.pointerEvents = 'none'
+  htmlEl.style.zIndex = '1'
+  leavingFrameEl = htmlEl
+}
+
+function handlePagedAfterLeave(el: Element): void {
+  if (leavingFrameEl === el) {
+    leavingFrameEl = null
+  }
+}
+
+function handlePagedTransitionEnd(): void {
+  clearDragSlideOverride()
+}
+
+function stepByDragSide(side: PagedEdgeTurnSide): void {
+  const prevPage = readerStore.currentPage
+  isDragPageTurn = true
+  dragSlideOverride.value = resolveDragSlideDirection(side)
+  pendingPagedScrollAlign = resolveDragScrollAlign(side)
+  try {
+    stepBySide(side)
+    if (readerStore.currentPage === prevPage && !movingChapter.value) {
+      dragSlideOverride.value = null
+      pendingPagedScrollAlign = null
+      snapBackPointerEdgePull()
+    } else if (movingChapter.value) {
+      clearPointerEdgePull()
+    }
+  } finally {
+    isDragPageTurn = false
+  }
+}
+
+const {
+  isDragging: isPagedDragging,
+  isScrollable: isPagedScrollable,
+  edgePullX: pointerEdgePullX,
+  isPullSnapping: isPointerPullSnapping,
+  syncScrollable: syncPagedPanScrollable,
+  handlePointerDown: handlePagedPointerDown,
+  handlePointerMove: handlePagedPointerMove,
+  handlePointerEnd: handlePagedPointerEnd,
+  handleClickCapture: handlePagedClickCapture,
+  resetScroll: resetPagedStageScroll,
+  cancelDrag: cancelPagedDrag,
+  clearEdgePull: clearPointerEdgePull,
+  snapBackEdgePull: snapBackPointerEdgePull,
+} = usePagedStagePan({
+  viewport: pagedViewport,
+  fitMode: fitModeRef,
+  readDirection: readDirectionRef,
+  zoomScale,
+  onUserScroll: () => {
+    clearPagedScrollResetState()
+  },
+  onEdgeTurn: (side) => {
+    stepByDragSide(side)
+  },
+})
+
+const activeEdgePullX = computed(() =>
+  zoomScale.value > 1.05 ? 0 : pointerEdgePullX.value,
+)
+
+const pagedPullTransitionClass = computed(() => {
+  if (zoomScale.value > 1.05) return 'transition-transform duration-75'
+  if (isPointerPullSnapping.value) {
+    return 'transition-transform duration-[220ms] ease-out motion-reduce:transition-none'
+  }
+  return ''
+})
+
+const pagedSpreadTransformStyle = computed(() => {
+  if (zoomScale.value > 1.05) {
+    return { transform: `translate3d(${panX.value}px, ${panY.value}px, 0) scale(${zoomScale.value})` }
+  }
+  if (activeEdgePullX.value !== 0) {
+    return { transform: `translate3d(${activeEdgePullX.value}px, 0, 0)` }
+  }
+  return { transform: 'translate3d(0px, 0px, 0)' }
+})
+
+function applyPagedScrollReset(): void {
+  if (isWebtoonMode.value || !needsPagedScrollReset) return
+  resetPagedStageScroll(pendingPagedScrollAlign)
+  syncLeavingFrameScrollOffset()
+}
+
+function schedulePagedScrollReset(): void {
+  needsPagedScrollReset = true
+  if (pagedScrollResetRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pagedScrollResetRaf)
+    pagedScrollResetRaf = null
+  }
+  cancelPagedDrag()
+  void nextTick(() => {
+    applyPagedScrollReset()
+    if (typeof requestAnimationFrame === 'function') {
+      pagedScrollResetRaf = requestAnimationFrame(() => {
+        pagedScrollResetRaf = null
+        applyPagedScrollReset()
+      })
+    }
+  })
+}
+
+function handlePagedWheel(event: WheelEvent): void {
+  if (zoomScale.value <= 1.05 && canWheelPanViewport(pagedViewport.value, settings.value.fitMode, event)) {
+    clearPagedScrollResetState()
+  }
+}
+
+const pagedViewportClass = computed(() => {
+  if (zoomScale.value > 1.05 || settings.value.fitMode === 'screen') {
+    return 'grid-cols-[100%] grid-rows-[100%] overflow-hidden touch-none'
+  }
+  const cursorClass = isPagedDragging.value
+    ? 'cursor-grabbing'
+    : isPagedScrollable.value
+      ? 'cursor-grab'
+      : ''
+  if (settings.value.fitMode === 'height') {
+    // Pointer-driven horizontal panning keeps touch momentum from crossing into the next page.
+    return [
+      'grid-cols-[minmax(100%,max-content)] grid-rows-[100%] overflow-x-auto overflow-y-hidden touch-none overscroll-x-contain [overflow-anchor:none]',
+      cursorClass,
+    ]
+  }
+  return ['grid-cols-[100%] grid-rows-[minmax(100%,max-content)] overflow-y-auto overflow-x-hidden touch-pan-y [overflow-anchor:none]', cursorClass]
+})
+
+const pagedContentWrapperClass = computed(() => {
+  const clipClass = zoomScale.value <= 1.05 ? 'overflow-x-clip' : ''
+  if (settings.value.fitMode === 'height') {
+    return ['relative min-w-full w-max h-full flex p-2 sm:p-3', clipClass]
+  }
+  if (settings.value.fitMode === 'width') {
+    return ['relative w-full min-h-[100cqh] h-max flex flex-col sm:px-2', clipClass]
+  }
+  return ['relative w-full h-full flex items-center justify-center p-2 sm:p-3', clipClass]
+})
+
+const pagedSlideFrameClass = computed(() => {
+  if (settings.value.fitMode === 'height') {
+    return 'min-w-full w-max h-full flex'
+  }
+  if (settings.value.fitMode === 'width') {
+    return 'w-full grow flex'
+  }
+  return 'w-full h-full flex items-center justify-center'
+})
+
+const pagedSpreadClass = computed(() => {
+  if (settings.value.fitMode === 'height') {
+    return 'm-auto h-full flex items-center justify-center flex-nowrap shrink-0'
+  }
+  if (settings.value.fitMode === 'width') {
+    return 'm-auto w-full flex items-start justify-center flex-nowrap'
+  }
+  return 'flex items-center justify-center max-h-full max-w-full'
+})
+
+const pagedImageClass = computed(() => {
+  if (settings.value.fitMode === 'height') {
+    return 'h-full w-auto max-w-none shrink-0 object-contain'
+  }
+  if (settings.value.fitMode === 'width') {
+    return orderedVisiblePages.value.length === 2
+      ? 'w-1/2 h-auto max-w-[50%] max-h-none shrink-0 block'
+      : 'w-full h-auto max-w-full max-h-none block'
+  }
+  return orderedVisiblePages.value.length === 2
+    ? 'max-h-dvh max-w-[50vw] object-contain'
+    : 'max-h-dvh max-w-[98vw] object-contain'
+})
+
+const pagedZoneCursorClass = computed(() => {
+  if (zoomScale.value > 1.05 || settings.value.fitMode === 'screen') {
+    return 'cursor-pointer'
+  }
+  if (isPagedDragging.value) return 'cursor-grabbing'
+  return isPagedScrollable.value ? 'cursor-grab' : 'cursor-pointer'
 })
 
 const {
@@ -353,12 +629,29 @@ const {
   totalPages: totalPagesRef,
   settings,
   onPageChange: (page) => {
+    const prevPage = readerStore.currentPage
+    if (!isWebtoonMode.value) {
+      captureLeavingStageSnapshot()
+    }
+    if (page !== prevPage) {
+      lastSlideDirection.value = resolveNavigationSlideDirection(
+        prevPage,
+        page,
+        settings.value.readDirection,
+      )
+    }
+    if (!isDragPageTurn) {
+      clearDragSlideOverride()
+      pendingPagedScrollAlign = null
+    }
+    clearPointerEdgePull()
     readerStore.setCurrentPage(page)
     if (isWebtoonMode.value && chapterId.value !== null) {
       activateWebtoonPagesAround(chapterId.value, page, readerStore.totalPages)
       void nextTick(() => scrollToWebtoonPage(page))
     } else {
       scrollToWebtoonPage(page)
+      schedulePagedScrollReset()
     }
     scheduleProgressSave()
   },
@@ -383,8 +676,13 @@ useReaderPreload({
   chapterId,
   currentPage: currentPageRef,
   totalPages: totalPagesRef,
-  getPageUrl: getChapterPageImageUrl,
+  getPageUrl: (id, page) => getChapterPageImageUrl(id, page, archiveVersion(id)),
   shouldPreloadPageImages: () => !isWebtoonMode.value && !isStageLoading.value,
+  onPagePreloaded: (chId, pageNum) => {
+    if (chId === chapterId.value) {
+      markPageLoaded(pageNum)
+    }
+  },
   onPrefetchNextChapter: async () => {
     const next = readerStore.nextChapter
     if (!next) return
@@ -444,6 +742,22 @@ const { handleStageZone } = useReaderInput({
       viewport.scrollBy({ top: shiftKey ? -step : step, behavior: 'smooth' })
       return
     }
+    if (settings.value.fitMode === 'width' && zoomScale.value <= 1.05) {
+      const viewport = pagedViewport.value
+      if (viewport && viewport.scrollHeight > viewport.clientHeight + 1) {
+        const step = Math.max(200, Math.round(viewport.clientHeight * 0.85))
+        if (!shiftKey && viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 4) {
+          clearPagedScrollResetState()
+          viewport.scrollBy({ top: step, behavior: 'smooth' })
+          return
+        }
+        if (shiftKey && viewport.scrollTop > 4) {
+          clearPagedScrollResetState()
+          viewport.scrollBy({ top: -step, behavior: 'smooth' })
+          return
+        }
+      }
+    }
     stepPage(shiftKey ? -1 : 1)
   },
   onToggleChrome: () => readerStore.toggleChrome(),
@@ -485,11 +799,13 @@ const prefetchPercent = computed(() => {
 
 const isPrefetchDecrypting = computed(() => prefetchPolling.status.value?.status === 'DECRYPTING')
 
-const pageAnimClass = computed(() => {
-  if (settings.value.pageEffect === 'slide') return 'page-slide'
-  if (settings.value.pageEffect === 'fade') return 'page-fade'
-  return ''
-})
+const pagedTransitionName = computed(() =>
+  resolvePagedTransitionName(
+    settings.value.pageEffect,
+    dragSlideOverride.value,
+    lastSlideDirection.value,
+  ),
+)
 
 const webtoonVisibleImageKeys = reactive(new Set<string>())
 let webtoonImageObserver: IntersectionObserver | null = null
@@ -836,6 +1152,15 @@ function markPageLoaded(pageNum: number): void {
     next.add(pageNum)
     loadedPages.value = next
   }
+  if (!isWebtoonMode.value && orderedVisiblePages.value.includes(pageNum)) {
+    void nextTick(() => {
+      if (needsPagedScrollReset) {
+        applyPagedScrollReset()
+      } else {
+        syncPagedPanScrollable()
+      }
+    })
+  }
 }
 
 function handlePageImageError(pageNum: number): void {
@@ -879,19 +1204,25 @@ function retryPageImage(pageNum: number): void {
   pageRetryCounts.value = { ...pageRetryCounts.value, [pageNum]: nextCount }
 }
 
+function archiveVersion(targetId: number): number | undefined {
+  const current = readerStore.currentChapter
+  return (current?.id === targetId ? current.contentVersion
+    : readerStore.seriesChapters.find(chapter => chapter.id === targetId)?.contentVersion)
+}
+
 function getPagedImageSrc(pageNum: number): string {
   if (!chapterId.value) return ''
-  const base = getChapterPageImageUrl(chapterId.value, pageNum)
+  const base = getChapterPageImageUrl(chapterId.value, pageNum, archiveVersion(chapterId.value))
   const retry = pageRetryCounts.value[pageNum] ?? 0
-  return retry > 0 ? `${base}?retry=${retry}` : base
+  return retry > 0 ? `${base}${base.includes('?') ? '&' : '?'}retry=${retry}` : base
 }
 
 function getWebtoonImageSrc(targetChapterId: number, page: number): string | undefined {
   const key = `${targetChapterId}-${page}`
   if (!webtoonVisibleImageKeys.has(key)) return undefined
-  const base = getChapterPageImageUrl(targetChapterId, page)
+  const base = getChapterPageImageUrl(targetChapterId, page, archiveVersion(targetChapterId))
   const retry = webtoonRetryCounts.get(key) ?? 0
-  return retry > 0 ? `${base}?retry=${retry}` : base
+  return retry > 0 ? `${base}${base.includes('?') ? '&' : '?'}retry=${retry}` : base
 }
 
 function handleWebtoonImageLoad(event: Event, targetChapterId: number, page: number): void {
@@ -1138,6 +1469,11 @@ watch(routeChapterId, (newId, previousId) => {
   sliderDraft.value = null
   closeThumbnailStrip()
   resetZoom()
+  clearDragSlideOverride()
+  clearPointerEdgePull()
+  leavingFrameEl = null
+  pendingPagedScrollAlign = null
+  schedulePagedScrollReset()
   dismissResumePrompt()
   clearPrefetchHideTimer()
   const prefetched = prefetchPolling.status.value
@@ -1161,6 +1497,19 @@ watch(readingListIdQuery, (newListId) => {
 
 watch(currentPageRef, (page) => {
   if (thumbnailStripOpen.value) thumbnailPage.value = page
+})
+
+watch(
+  () => [settings.value.fitMode, settings.value.pageSize, settings.value.readDirection],
+  () => {
+    resetZoom()
+    pendingPagedScrollAlign = null
+    schedulePagedScrollReset()
+  },
+)
+
+watch(zoomScale, () => {
+  void nextTick(() => syncPagedPanScrollable())
 })
 
 const CHROME_AUTO_HIDE_MS = 3500
@@ -1225,6 +1574,7 @@ watch(
 
 onMounted(() => {
   window.addEventListener('pagehide', saveProgressOnPageHide)
+  window.addEventListener('resize', syncPagedPanScrollable)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   void initializeChapter()
 })
@@ -1238,11 +1588,15 @@ onUnmounted(() => {
   webtoonImageObserver = null
   chapterInitialization?.abort()
   window.removeEventListener('pagehide', saveProgressOnPageHide)
+  window.removeEventListener('resize', syncPagedPanScrollable)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   isReaderActive.value = false
   clearChromeAutoHideTimer()
   clearPageRetryTimers()
   clearWebtoonRetryTimers()
+  clearPointerEdgePull()
+  clearPagedScrollResetState()
+  leavingFrameEl = null
   dismissResumePrompt()
   if (toastTimer) clearTimeout(toastTimer)
   if (progressSaveTimer) clearTimeout(progressSaveTimer)
@@ -1445,39 +1799,104 @@ onUnmounted(() => {
       <!-- Paged Mode (RTL / LTR, 1P / 2P) -->
       <div
         v-else
-        class="w-full h-full flex items-center justify-center p-2 sm:p-3 relative touch-none"
-        @touchstart="handleStageTouchStart"
-        @touchmove="handleStageTouchMove"
-        @touchend="handleStageTouchEnd"
-        @dblclick="handleStageDoubleClick"
+        class="w-full h-full relative overflow-hidden"
+        style="container-type: size"
       >
-        <!-- Left Click Zone (25%) -->
-        <button
-          type="button"
-          tabindex="-1"
-          :aria-label="t('reader.moveLeft')"
-          class="absolute left-0 top-0 bottom-0 w-1/4 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
-          style="outline: none"
-          @click="handlePagedStageClick('left')"
-        />
-        <!-- Center Click Zone (50%) -->
-        <button
-          type="button"
-          tabindex="-1"
-          :aria-label="t('reader.toggleToolbar')"
-          class="absolute left-1/4 right-1/4 top-0 bottom-0 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
-          style="outline: none"
-          @click="handlePagedStageClick('center')"
-        />
-        <!-- Right Click Zone (25%) -->
-        <button
-          type="button"
-          tabindex="-1"
-          :aria-label="t('reader.moveRight')"
-          class="absolute right-0 top-0 bottom-0 w-1/4 z-10 cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
-          style="outline: none"
-          @click="handlePagedStageClick('right')"
-        />
+        <div
+          ref="pagedViewport"
+          class="w-full h-full grid"
+          :class="pagedViewportClass"
+          @pointerdown="handlePagedPointerDown"
+          @pointermove="handlePagedPointerMove"
+          @pointerup="handlePagedPointerEnd"
+          @pointercancel="handlePagedPointerEnd"
+          @lostpointercapture="handlePagedPointerEnd"
+          @click.capture="handlePagedClickCapture"
+          @dragstart.prevent
+          @wheel.passive="handlePagedWheel"
+          @touchstart="handleStageTouchStart"
+          @touchmove="handleStageTouchMove"
+          @touchend="handleStageTouchEnd"
+          @touchcancel="handleStageTouchCancel"
+          @dblclick="handleStageDoubleClick"
+        >
+          <!-- Layer 1: Content -->
+          <div
+            class="col-start-1 row-start-1"
+            :class="pagedContentWrapperClass"
+          >
+            <Transition
+              :name="pagedTransitionName"
+              @before-leave="handlePagedBeforeLeave"
+              @after-leave="handlePagedAfterLeave"
+              @leave-cancelled="handlePagedAfterLeave"
+              @after-enter="handlePagedTransitionEnd"
+              @enter-cancelled="handlePagedTransitionEnd"
+            >
+              <div
+                :key="`${chapterId}-${orderedVisiblePages.join('-')}`"
+                :class="pagedSlideFrameClass"
+              >
+                <div
+                  class="relative z-0"
+                  :class="[pagedSpreadClass, pagedPullTransitionClass]"
+                  :style="pagedSpreadTransformStyle"
+                >
+                  <img
+                    v-for="pageNum in orderedVisiblePages"
+                    v-show="!failedPages.has(pageNum)"
+                    :key="`${chapterId}-${pageNum}-${pageRetryCounts[pageNum] ?? 0}`"
+                    :src="getPagedImageSrc(pageNum)"
+                    :alt="t('reader.pageNumber', { pageNum })"
+                    decoding="async"
+                    draggable="false"
+                    class="select-none transition-opacity duration-150"
+                    :class="[
+                      pagedImageClass,
+                      loadedPages.has(pageNum) ? 'opacity-100' : 'opacity-0',
+                    ]"
+                    @load="markPageLoaded(pageNum)"
+                    @error="handlePageImageError(pageNum)"
+                  />
+                </div>
+              </div>
+            </Transition>
+          </div>
+
+          <!-- Layer 2: Viewport-Sticky Click Zones -->
+          <div class="col-start-1 row-start-1 sticky top-0 left-0 self-start justify-self-start z-10 w-[100cqw] h-[100cqh] pointer-events-none">
+            <!-- Left Click Zone (25%) -->
+            <button
+              type="button"
+              tabindex="-1"
+              :aria-label="t('reader.moveLeft')"
+              class="pointer-events-auto absolute left-0 top-0 bottom-0 w-1/4 outline-none focus:outline-none focus-visible:outline-none"
+              :class="pagedZoneCursorClass"
+              style="outline: none"
+              @click="handlePagedStageClick('left')"
+            />
+            <!-- Center Click Zone (50%) -->
+            <button
+              type="button"
+              tabindex="-1"
+              :aria-label="t('reader.toggleToolbar')"
+              class="pointer-events-auto absolute left-1/4 right-1/4 top-0 bottom-0 outline-none focus:outline-none focus-visible:outline-none"
+              :class="pagedZoneCursorClass"
+              style="outline: none"
+              @click="handlePagedStageClick('center')"
+            />
+            <!-- Right Click Zone (25%) -->
+            <button
+              type="button"
+              tabindex="-1"
+              :aria-label="t('reader.moveRight')"
+              class="pointer-events-auto absolute right-0 top-0 bottom-0 w-1/4 outline-none focus:outline-none focus-visible:outline-none"
+              :class="pagedZoneCursorClass"
+              style="outline: none"
+              @click="handlePagedStageClick('right')"
+            />
+          </div>
+        </div>
 
         <div
           v-if="zoomScale > 1.05"
@@ -1526,29 +1945,6 @@ onUnmounted(() => {
               {{ t('reader.reload') }}
             </button>
           </div>
-        </div>
-
-        <div
-          :key="`${chapterId}-${orderedVisiblePages.join('-')}`"
-          class="relative z-0 flex items-center justify-center max-h-full max-w-full transition-transform duration-75"
-          :class="pageAnimClass"
-          :style="{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})` }"
-        >
-          <img
-            v-for="pageNum in orderedVisiblePages"
-            v-show="!failedPages.has(pageNum)"
-            :key="`${chapterId}-${pageNum}-${pageRetryCounts[pageNum] ?? 0}`"
-            :src="getPagedImageSrc(pageNum)"
-            :alt="t('reader.pageNumber', { pageNum })"
-            decoding="async"
-            class="max-h-dvh object-contain select-none transition-opacity duration-150"
-            :class="[
-              orderedVisiblePages.length === 2 ? 'max-w-[50vw]' : 'max-w-[98vw]',
-              loadedPages.has(pageNum) ? 'opacity-100' : 'opacity-0',
-            ]"
-            @load="markPageLoaded(pageNum)"
-            @error="handlePageImageError(pageNum)"
-          />
         </div>
       </div>
 
@@ -1683,6 +2079,7 @@ onUnmounted(() => {
           <div class="min-h-0 overflow-hidden">
             <ReaderThumbnailStrip
               :chapter-id="chapterId"
+              :content-version="archiveVersion(chapterId)"
               :current-page="thumbnailPage"
               :total-pages="readerStore.totalPages"
               @select="selectThumbnail"
@@ -1760,6 +2157,9 @@ onUnmounted(() => {
       :settings="settings"
       :sources="sources"
       :saving="savingSettings"
+      :device-key="deviceKey"
+      @select-device="selectDevice"
+      @clear-device="clearDeviceOverrides"
       @close="readerStore.settingsPopupOpen = false"
       @update-field="handleUpdateSetting"
       @reset-field="resetField"

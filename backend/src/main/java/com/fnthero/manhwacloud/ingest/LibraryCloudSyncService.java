@@ -167,6 +167,7 @@ public class LibraryCloudSyncService {
                     plannedEncryptedName
             );
 
+            UploadResult uploadResult = null;
             try {
                 String relativeDirPath = persistence.resolveRelativeDirPathForChapter(library, chapter);
                 UploadMetadata metadata = new UploadMetadata(
@@ -177,11 +178,20 @@ public class LibraryCloudSyncService {
                         plannedEncryptedName.getBytes(StandardCharsets.UTF_8),
                         relativeDirPath
                 );
-                UploadResult uploadResult = gdriveStorageProvider.upload(localFile, metadata);
+                uploadResult = gdriveStorageProvider.upload(localFile, metadata);
                 persistence.markUploaded(job.getId(), uploadResult);
                 persistence.commitCloudSyncedChapter(job.getId(), chapter.getId(), uploadResult);
                 syncedCount++;
             } catch (Exception e) {
+                if (uploadResult != null) {
+                    try {
+                        gdriveStorageProvider.delete(new com.fnthero.manhwacloud.storage.StorageLocation(
+                                uploadResult.storageType(), null, uploadResult.gdriveFileId(), uploadResult.encryptedName(),
+                                uploadResult.keyId(), null));
+                    } catch (IOException | RuntimeException cleanupEx) {
+                        log.warn("Could not remove an uncommitted cloud copy for chapter {}", chapter.getId(), cleanupEx);
+                    }
+                }
                 persistence.markFailed(job.getId(), e.getMessage());
                 log.warn("Cloud sync failed for chapter {} ('{}'): {}",
                         chapter.getId(), chapter.getOriginalFilename(), e.getMessage());

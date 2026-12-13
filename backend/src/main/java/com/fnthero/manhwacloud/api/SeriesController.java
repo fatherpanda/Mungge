@@ -113,6 +113,7 @@ public class SeriesController {
     public ResponseEntity<List<ApiDtos.SeriesDto>> listSeries(
             @RequestParam(required = false) Long libraryId,
             @RequestParam(required = false) String query,
+            @RequestParam(required = false) String creator,
             @RequestParam(required = false, defaultValue = "false") boolean cacheOnly,
             @RequestParam(required = false, defaultValue = "title") String sort,
             @RequestParam(required = false) List<String> statuses,
@@ -138,7 +139,8 @@ public class SeriesController {
                     tags,
                     readStatus,
                     cacheOnly,
-                    sort
+                    sort,
+                    creator
             );
         }
         SmartFilterService.PagedSeriesResult paged = smartFilterService.evaluatePage(userId, criteria, page, size);

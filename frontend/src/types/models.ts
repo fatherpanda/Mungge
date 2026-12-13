@@ -10,6 +10,8 @@ export type LibraryViewMode = 'grid' | 'list'
 export type ReadDirection = 'RTL' | 'LTR' | 'TB'
 export type PageSize = 1 | 2
 export type PageEffect = 'slide' | 'fade' | 'none'
+export type PageFitMode = 'screen' | 'height' | 'width'
+export type ReaderDeviceKey = 'DEFAULT' | 'PHONE' | 'TABLET' | 'PC'
 export type ReaderScopeType = 'LIBRARY' | 'SERIES' | 'CHAPTER'
 export type IngestStatus = 'PENDING' | 'EXTRACTING' | 'UPLOADING' | 'UPLOADED' | 'DONE' | 'FAILED' | 'SKIPPED_DUPLICATE'
 
@@ -81,6 +83,7 @@ export interface Chapter {
   coverPath: string | null
   updatedAt: string
   firstPageSingle?: boolean | null
+  contentVersion?: number
   progressRevision?: number | null
   progress?: ReadingProgress | null
 }
@@ -107,6 +110,7 @@ export interface ReaderSettings {
   firstPageSingle: boolean | null
   pageEffect: PageEffect | null
   webtoonSideMargin: number | null
+  fitMode: PageFitMode | null
   backgroundTheme: string | null
 }
 
@@ -116,6 +120,7 @@ export interface ResolvedReaderSettings {
   firstPageSingle: boolean
   pageEffect: PageEffect
   webtoonSideMargin: number
+  fitMode: PageFitMode
   backgroundTheme: string
 }
 
@@ -235,11 +240,13 @@ export interface ReaderSettingsUpsertPayload {
   scopeType: ReaderScopeType
   scopeId: number
   isPublic?: boolean
+  deviceKey?: ReaderDeviceKey
   readDirection?: ReadDirection | null
   pageSize?: PageSize | null
   firstPageSingle?: boolean | null
   pageEffect?: PageEffect | null
   webtoonSideMargin?: number | null
+  fitMode?: PageFitMode | null
   backgroundTheme?: string | null
 }
 
@@ -382,6 +389,7 @@ export interface ReadingListDetail {
 export type ReadStatusFilter = 'ALL' | 'UNREAD' | 'READING' | 'COMPLETED'
 
 export interface SmartFilterCriteria {
+  creator?: string | null
   libraryId?: number | null
   query?: string | null
   statuses?: PublicationStatus[]

@@ -7,6 +7,9 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import SeriesMetadataModal from '@/components/series/SeriesMetadataModal.vue'
 import SeriesCollectionModal from '@/components/series/SeriesCollectionModal.vue'
 import SeriesReadingListModal from '@/components/series/SeriesReadingListModal.vue'
+import ChapterImportDialog from '@/components/series/ChapterImportDialog.vue'
+import ChapterFileActions from '@/components/series/ChapterFileActions.vue'
+import type { ImportAction } from '@/api/chapterImports'
 import AppIcon from '@/components/AppIcon.vue'
 import {
   addReadingListItems,
@@ -80,6 +83,34 @@ const deleteRemoteFiles = ref(false)
 const deletingItem = ref(false)
 let detailAbortController: AbortController | null = null
 let detailRequestSeq = 0
+
+const importDialog = ref<{ action: ImportAction; chapter?: Chapter; files?: File[]; volume?: number }>()
+const droppingFiles = ref(false)
+
+function openImport(action: ImportAction, chapter?: Chapter, files?: File[], volume?: number): void {
+  if (!authStore.isAdmin || !series.value) return
+  importDialog.value = { action, chapter, files, volume }
+}
+
+function acceptFileDrag(event: DragEvent): void {
+  if (!authStore.isAdmin || !series.value || importDialog.value || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  droppingFiles.value = true
+}
+
+function leaveFileDrag(event: DragEvent): void {
+  const target = event.currentTarget as HTMLElement
+  if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) droppingFiles.value = false
+}
+
+function dropArchive(event: DragEvent, volumeId?: number): void {
+  if (!authStore.isAdmin || !event.dataTransfer?.files.length) return
+  event.preventDefault()
+  event.stopPropagation()
+  droppingFiles.value = false
+  openImport('ADD', undefined, Array.from(event.dataTransfer.files),
+    volumes.value.find(volume => volume.id === volumeId)?.volumeNumber)
+}
 
 const readingListTargetLabel = computed(() => {
   if (!readingListTarget.value || !series.value) return ''
@@ -627,6 +658,7 @@ async function handleSaveSeriesSettings(payload: Partial<ResolvedReaderSettings>
       scopeId: series.value.id,
       readDirection: payload.readDirection ?? null,
       pageSize: payload.pageSize ?? null,
+      fitMode: payload.fitMode,
       webtoonSideMargin: payload.webtoonSideMargin,
       pageEffect: payload.pageEffect ?? null,
     })
@@ -659,6 +691,8 @@ async function handleResetSeriesSettings(): Promise<void> {
 }
 
 watch(seriesId, () => {
+  importDialog.value = undefined
+  droppingFiles.value = false
   ambientColors.value = null
   void loadDetail()
 })
@@ -682,7 +716,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="relative space-y-6">
+  <section class="relative space-y-6" @dragover="acceptFileDrag" @dragleave="leaveFileDrag" @drop="dropArchive($event)">
+    <div v-if="droppingFiles" class="pointer-events-none fixed inset-4 z-40 grid place-items-center rounded-lg border-2 border-dashed border-[var(--primary)] bg-[var(--card)]/90">
+      <span>{{ t('imports.dropOnSeries', { title: series?.title }) }}</span>
+    </div>
     <!-- Kavita Ambient Extracted-Color Backdrop -->
     <div
       v-if="series && ambientColors"
@@ -870,6 +907,10 @@ onUnmounted(() => {
           </button>
 
           <template v-if="authStore.isAdmin">
+            <button type="button" class="rounded border border-[var(--border)] px-2 py-1 text-sm"
+              @click="openImport('ADD')">
+              {{ t('imports.add') }}
+            </button>
             <button
               type="button"
               class="w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center transition-colors"
@@ -1086,6 +1127,8 @@ onUnmounted(() => {
               >
                 {{ chapter.title }}
               </div>
+              <ChapterFileActions :chapter-id="chapter.id" :is-admin="authStore.isAdmin"
+                @manage="openImport($event, chapter)" />
               <div class="flex items-center justify-between gap-1">
                 <button
                   type="button"
@@ -1132,7 +1175,8 @@ onUnmounted(() => {
 
       <!-- Tab 2: Chapters (Volume Groups + Grid/List View) -->
       <div v-else class="space-y-4">
-        <div v-for="group in groupedVolumes" :key="group.id" class="space-y-3">
+        <div v-for="group in groupedVolumes" :key="group.id" class="space-y-3"
+          @drop="dropArchive($event, group.id)">
           <div
             v-if="groupedVolumes.length > 1 || group.id > 0"
             class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius-md)] bg-[var(--card)] border border-[var(--border)] hover:bg-[var(--card-hover)] transition-colors"
@@ -1157,6 +1201,11 @@ onUnmounted(() => {
                 />
               </svg>
               <h2 class="text-[var(--text-sm)] font-semibold truncate">{{ group.name }}</h2>
+            </button>
+            <button v-if="authStore.isAdmin && group.id > 0" type="button" class="text-sm underline"
+              @click="openImport('ADD', undefined, undefined, volumes.find(volume => volume.id === group.id)?.volumeNumber)"
+              @drop.prevent.stop="dropArchive($event, group.id)">
+              {{ t('imports.add') }}
             </button>
             <div class="flex items-center gap-2 shrink-0">
               <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
@@ -1254,6 +1303,8 @@ onUnmounted(() => {
                   >
                     {{ chapter.title }}
                   </div>
+                  <ChapterFileActions :chapter-id="chapter.id" :is-admin="authStore.isAdmin"
+                    @manage="openImport($event, chapter)" />
                   <div class="flex items-center justify-between gap-1">
                     <button
                       type="button"
@@ -1338,6 +1389,8 @@ onUnmounted(() => {
                     </td>
                     <td class="px-3 py-2 min-w-[200px]">
                       <div class="font-semibold text-[var(--foreground)] line-clamp-1">{{ chapter.title }}</div>
+                      <ChapterFileActions :chapter-id="chapter.id" :is-admin="authStore.isAdmin"
+                        @manage="openImport($event, chapter)" />
                     </td>
                     <td class="px-3 py-2 whitespace-nowrap text-right tabular-nums text-[var(--muted-foreground)]">
                       {{ formatFileSize(chapter.fileSize) }}
@@ -1442,6 +1495,11 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <ChapterImportDialog v-if="series && importDialog" :series-id="series.id" :title="series.title"
+      :volumes="volumes" :chapters="chapters" :action="importDialog.action" :chapter="importDialog.chapter"
+      :initial-files="importDialog.files" :initial-volume="importDialog.volume"
+      @registered="loadDetail(true)" @close="importDialog = undefined" />
 
     <!-- Series Default Reader Settings Modal -->
     <SeriesSettingsModal

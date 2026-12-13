@@ -66,6 +66,12 @@ public class ChapterEntity {
     @Column(name = "original_filename", nullable = false)
     private String originalFilename;
 
+    @Column(name = "content_version", nullable = false)
+    private long contentVersion = 1;
+
+    @Column(name = "manually_placed", nullable = false)
+    private boolean manuallyPlaced;
+
     @Column(name = "original_checksum", nullable = false)
     private String originalChecksum;
 

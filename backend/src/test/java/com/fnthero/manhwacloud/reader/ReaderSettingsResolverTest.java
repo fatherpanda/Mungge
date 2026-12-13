@@ -97,26 +97,31 @@ class ReaderSettingsResolverTest {
         long userOther = 99L;
 
         assertThat(resolver.resolveForChapter(chapter.getId(), userMe).settings().webtoonSideMargin()).isZero();
+        assertThat(resolver.resolveForChapter(chapter.getId(), userMe).settings().fitMode()).isEqualTo("screen");
 
         // Level 1: LIBRARY (shared userId=0)
-        resolver.upsert("LIBRARY", lib.getId(), 0L, "RTL", 2, true, "slide", 10, false, "dark");
+        resolver.upsert("LIBRARY", lib.getId(), 0L, "RTL", 2, true, "slide", 10, false, "height", false, "dark");
 
         // Level 2: SERIES (shared userId=0) -> overrides backgroundTheme, pageEffect
-        resolver.upsert("SERIES", series.getId(), 0L, null, null, null, "fade", null, false, "sepia");
+        resolver.upsert("SERIES", series.getId(), 0L, null, null, null, "fade", null, false, null, false, "sepia");
 
-        // Level 3: SERIES (personal userId=42) -> overrides the inherited margin, even at 0%
+        // Level 3: SERIES (personal userId=42) -> overrides the inherited margin, even at 0%, and fitMode
         updateSeriesSettings(series.getId(), userMe, "\"webtoonSideMargin\": 0")
+                .andExpect(status().isNoContent());
+        updateSeriesSettings(series.getId(), userMe, "\"fitMode\": \"width\"")
                 .andExpect(status().isNoContent());
         updateSeriesSettings(series.getId(), userMe, "\"readDirection\": \"RTL\"")
                 .andExpect(status().isNoContent());
         updateSeriesSettings(series.getId(), userMe, "\"webtoonSideMargin\": 41")
                 .andExpect(status().isBadRequest());
+        updateSeriesSettings(series.getId(), userMe, "\"fitMode\": \"invalid\"")
+                .andExpect(status().isBadRequest());
 
         // Level 4: CHAPTER (shared userId=0) -> overrides firstPageSingle=false for this book
-        resolver.upsert("CHAPTER", chapter.getId(), 0L, null, null, false, null, null, false, null);
+        resolver.upsert("CHAPTER", chapter.getId(), 0L, null, null, false, null, null, false, null, false, null);
 
         // Level 5: CHAPTER (personal userId=42) -> overrides pageSize=1
-        resolver.upsert("CHAPTER", chapter.getId(), userMe, null, 1, null, null, null, false, null);
+        resolver.upsert("CHAPTER", chapter.getId(), userMe, null, 1, null, null, null, false, null, false, null);
 
         // Verify full 5-level merge for userMe (42)
         ReaderSettingsResolver.ResolvedResponse forMe = resolver.resolveForChapter(chapter.getId(), userMe);
@@ -132,6 +137,9 @@ class ReaderSettingsResolverTest {
         assertThat(forMe.settings().webtoonSideMargin()).isZero();
         assertThat(forMe.sources().webtoonSideMargin()).isEqualTo("SERIES");
 
+        assertThat(forMe.settings().fitMode()).isEqualTo("width");
+        assertThat(forMe.sources().fitMode()).isEqualTo("SERIES");
+
         assertThat(forMe.settings().firstPageSingle()).isFalse();
         assertThat(forMe.sources().firstPageSingle()).isEqualTo("CHAPTER");
 
@@ -145,15 +153,19 @@ class ReaderSettingsResolverTest {
         assertThat(forOther.sources().pageSize()).isEqualTo("LIBRARY");
         assertThat(forOther.settings().webtoonSideMargin()).isEqualTo(10);
         assertThat(forOther.sources().webtoonSideMargin()).isEqualTo("LIBRARY");
+        assertThat(forOther.settings().fitMode()).isEqualTo("height");
+        assertThat(forOther.sources().fitMode()).isEqualTo("LIBRARY");
         assertThat(forOther.settings().backgroundTheme()).isEqualTo("sepia");
         assertThat(forOther.settings().firstPageSingle()).isFalse();
         assertThat(forOther.sources().firstPageSingle()).isEqualTo("CHAPTER");
 
-        updateSeriesSettings(series.getId(), userMe, "\"webtoonSideMargin\": null")
+        updateSeriesSettings(series.getId(), userMe, "\"webtoonSideMargin\": null, \"fitMode\": null")
                 .andExpect(status().isNoContent());
         ReaderSettingsResolver.ResolvedResponse restored = resolver.resolveForChapter(chapter.getId(), userMe);
         assertThat(restored.settings().webtoonSideMargin()).isEqualTo(10);
         assertThat(restored.sources().webtoonSideMargin()).isEqualTo("LIBRARY");
+        assertThat(restored.settings().fitMode()).isEqualTo("height");
+        assertThat(restored.sources().fitMode()).isEqualTo("LIBRARY");
         assertThat(restored.sources().readDirection()).isEqualTo("SERIES");
     }
 

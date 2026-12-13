@@ -42,6 +42,16 @@ public class LocalStorageProvider implements StorageProvider {
 
         String extension = extractSafeExtension(metadata.originalFilename());
         String relativePath = "lib-" + metadata.libraryId() + "/" + UUID.randomUUID() + extension;
+        return save(sourceFile, relativePath);
+    }
+
+    public UploadResult uploadToSeries(Path sourceFile, UploadMetadata metadata, long seriesId) throws IOException {
+        String relativePath = "lib-" + metadata.libraryId() + "/series-" + seriesId
+                + "/" + UUID.randomUUID() + "/" + metadata.originalFilename();
+        return save(sourceFile, relativePath);
+    }
+
+    private UploadResult save(Path sourceFile, String relativePath) throws IOException {
         Path targetPath = resolveSafe(relativePath);
 
         Files.createDirectories(targetPath.getParent());

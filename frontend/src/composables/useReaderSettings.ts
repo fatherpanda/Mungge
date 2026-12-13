@@ -2,6 +2,7 @@ import { t } from '@/i18n'
 import { computed, ref, type Ref } from 'vue'
 import * as readerApi from '@/api/reader'
 import type {
+  ReaderDeviceKey,
   ReaderScopeType,
   ReaderSettingKey,
   ReaderSettingSources,
@@ -14,6 +15,7 @@ export const DEFAULT_READER_SETTINGS: ResolvedReaderSettings = {
   firstPageSingle: true,
   pageEffect: 'slide',
   webtoonSideMargin: 0,
+  fitMode: 'screen',
   backgroundTheme: '#111215',
 }
 
@@ -23,6 +25,7 @@ export const DEFAULT_READER_SOURCES: ReaderSettingSources = {
   firstPageSingle: 'LIBRARY',
   pageEffect: 'LIBRARY',
   webtoonSideMargin: 'LIBRARY',
+  fitMode: 'LIBRARY',
   backgroundTheme: 'LIBRARY',
 }
 
@@ -38,8 +41,8 @@ export interface UseReaderSettingsOptions {
 /**
  * 다단계 상속(LIBRARY -> SERIES -> CHAPTER) 만화 뷰어 설정 관리 Composable.
  * - `firstPageSingle`은 기본 저장 대상을 `CHAPTER`(이 권에만 저장)로 지정합니다.
- * - 나머지 설정(`readDirection`, `pageSize`, `pageEffect`, `webtoonSideMargin`, `backgroundTheme`)은
- *   기본 저장 대상을 `SERIES`(시리즈 저장)로 지정합니다.
+ * - `fitMode`는 이 권에 이미 설정된 경우 동일한 범위에 저장합니다.
+ * - 그 밖의 기본 저장 대상은 `SERIES`(시리즈 저장)입니다.
  */
 export function useReaderSettings(options: UseReaderSettingsOptions) {
   const settings = ref<ResolvedReaderSettings>({
@@ -54,6 +57,47 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   const saving = ref(false)
   const lastError = ref<string | null>(null)
   let loadRequestSeq = 0
+  const deviceKey = ref<ReaderDeviceKey>('DEFAULT')
+  const profileStorageKey = 'manhwa-cloud-reader-device'
+  try {
+    const saved = localStorage.getItem(profileStorageKey)
+    if (saved === 'PHONE' || saved === 'TABLET' || saved === 'PC') deviceKey.value = saved
+  } catch {
+    // A browser may disable local storage.
+  }
+
+  async function selectDevice(key: ReaderDeviceKey): Promise<void> {
+    deviceKey.value = key
+    try {
+      localStorage.setItem(profileStorageKey, key)
+    } catch {
+      // The selection still applies for this reader session.
+    }
+    if (options.chapterId.value !== null) await loadResolvedSettings(options.chapterId.value)
+  }
+
+  function settingDevice(key: ReaderSettingKey): ReaderDeviceKey | undefined {
+    return deviceKey.value !== 'DEFAULT' && (key === 'pageSize' || key === 'fitMode') ? deviceKey.value : undefined
+  }
+
+  async function clearDeviceOverrides(): Promise<void> {
+    if (deviceKey.value === 'DEFAULT' || saving.value) return
+    const key = deviceKey.value
+    saving.value = true
+    try {
+      if (options.seriesId.value !== null) {
+        await readerApi.deleteReaderSettings({ scopeType: 'SERIES', scopeId: options.seriesId.value, deviceKey: key })
+      }
+      if (options.chapterId.value !== null) {
+        await readerApi.deleteReaderSettings({ scopeType: 'CHAPTER', scopeId: options.chapterId.value, deviceKey: key })
+        await loadResolvedSettings(options.chapterId.value)
+      }
+    } catch {
+      options.onError?.(t('readerSettings.restoreFailed'))
+    } finally {
+      saving.value = false
+    }
+  }
 
   const isWebtoonMode = computed(() => settings.value.readDirection === 'TB')
 
@@ -67,7 +111,10 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   })
 
   function getDefaultSaveScope(key: ReaderSettingKey): ReaderScopeType {
-    return key === 'firstPageSingle' ? 'CHAPTER' : 'SERIES'
+    if (key === 'firstPageSingle' || (key === 'fitMode' && sources.value.fitMode === 'CHAPTER')) {
+      return 'CHAPTER'
+    }
+    return 'SERIES'
   }
 
   function resolveScopeId(scopeType: ReaderScopeType): number | null {
@@ -81,7 +128,9 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     loading.value = true
     lastError.value = null
     try {
-      const data = await readerApi.resolveReaderSettings(chapterId)
+      const data = deviceKey.value === 'DEFAULT'
+        ? await readerApi.resolveReaderSettings(chapterId)
+        : await readerApi.resolveReaderSettings(chapterId, deviceKey.value)
       if (seq !== loadRequestSeq) return
       if ('settings' in data && 'sources' in data) {
         settings.value = { ...DEFAULT_READER_SETTINGS, ...data.settings }
@@ -126,6 +175,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         scopeType: targetScope,
         scopeId,
         [key]: value,
+        ...(settingDevice(key) ? { deviceKey: settingDevice(key) } : {}),
       })
       options.onSaved?.(key, targetScope)
     } catch {
@@ -157,6 +207,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         scopeType: currentScope,
         scopeId,
         [key]: null,
+        ...(settingDevice(key) ? { deviceKey: settingDevice(key) } : {}),
       })
       if (options.chapterId.value !== null) {
         await loadResolvedSettings(options.chapterId.value)
@@ -177,6 +228,9 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     lastError,
     isWebtoonMode,
     settingSummaryBadge,
+    deviceKey,
+    selectDevice,
+    clearDeviceOverrides,
     getDefaultSaveScope,
     loadResolvedSettings,
     updateField,

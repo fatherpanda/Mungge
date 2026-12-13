@@ -36,6 +36,7 @@ export const useLibraryStore = defineStore('library', () => {
   const smartFilters = ref<SmartFilterItem[]>([])
   const activeLibraryId = ref<number | null>(null)
   const searchQuery = ref('')
+  const creatorQuery = ref('')
   const cacheOnly = ref(false)
   const readStatus = ref<ReadStatusFilter>('ALL')
   const sortBy = ref<LibrarySortKey>('title')
@@ -146,6 +147,7 @@ export const useLibraryStore = defineStore('library', () => {
         {
           libraryId: activeLibraryId.value ?? undefined,
           query: searchQuery.value.trim() || undefined,
+          ...(creatorQuery.value.trim() ? { creator: creatorQuery.value.trim() } : {}),
           cacheOnly: cacheOnly.value || undefined,
           readStatus: readStatus.value !== 'ALL' ? readStatus.value : undefined,
           sort: sortBy.value,
@@ -225,6 +227,7 @@ export const useLibraryStore = defineStore('library', () => {
   function resetFilters(): void {
     activeLibraryId.value = null
     searchQuery.value = ''
+    creatorQuery.value = ''
     cacheOnly.value = false
     readStatus.value = 'ALL'
     sortBy.value = 'title'
@@ -262,6 +265,7 @@ export const useLibraryStore = defineStore('library', () => {
     activeLibraryId,
     activeLibrary,
     searchQuery,
+    creatorQuery,
     cacheOnly,
     readStatus,
     sortBy,

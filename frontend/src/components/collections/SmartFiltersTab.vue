@@ -72,6 +72,7 @@ function formatSmartFilterChips(criteria: SmartFilterCriteria): string[] {
   if (criteria.tags && criteria.tags.length > 0) {
     chips.push(t('smartFilters.tagSummary', { tags: criteria.tags.map((t) => `#${t}`).join(', ') }))
   }
+  if (criteria.creator?.trim()) chips.push(`${t('libraryFilters.creator')} · ${criteria.creator.trim()}`)
   if (criteria.query && criteria.query.trim()) {
     chips.push(t('smartFilters.searchSummary', { query: criteria.query.trim() }))
   }

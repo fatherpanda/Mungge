@@ -164,9 +164,7 @@ public class ChapterCacheResolver {
         if ("GDRIVE_ENC".equalsIgnoreCase(chapter.getStorageType())) {
             return resolveCloudCachePath(chapter);
         }
-        String filename = (chapter.getOriginalFilename() != null && !chapter.getOriginalFilename().isBlank())
-                ? chapter.getOriginalFilename()
-                : "chapter-" + chapter.getId() + ".cbz";
+        String filename = archiveFilename(chapter);
         IngestPersistenceHelper persistence = ingestPersistenceProvider != null
                 ? ingestPersistenceProvider.getIfAvailable()
                 : null;
@@ -180,7 +178,9 @@ public class ChapterCacheResolver {
                     Path targetDir = (relativeDir != null && !relativeDir.isBlank())
                             ? watchRoot.resolve(relativeDir).normalize()
                             : watchRoot;
-                    return targetDir.resolve(filename).normalize();
+                    if (targetDir.startsWith(watchRoot)) {
+                        return targetDir.resolve(filename);
+                    }
                 }
             } catch (Exception ignored) {
                 // Fallback to localStorageDir
@@ -191,45 +191,54 @@ public class ChapterCacheResolver {
     }
 
     public Path resolveCloudCachePath(ChapterEntity chapter) {
-        String filename = (chapter.getOriginalFilename() != null && !chapter.getOriginalFilename().isBlank())
-                ? chapter.getOriginalFilename()
-                : "chapter-" + chapter.getId() + ".cbz";
+        String filename = archiveFilename(chapter);
         long libId = chapter.getLibraryId() != null ? chapter.getLibraryId() : 0L;
         return appProperties.cacheDir()
                 .toAbsolutePath()
                 .normalize()
                 .resolve("lib-" + libId)
-                .resolve("ch-" + chapter.getId() + "-" + filename)
+                .resolve("ch-" + chapter.getId() + (chapter.getContentVersion() > 1 ? "-v" + chapter.getContentVersion() : "") + "-" + filename)
                 .normalize();
     }
 
-    public <T> T withCachedChapter(long chapterId, CheckedPathFunction<T> reader) throws IOException {
-        ChapterEntity chapter = chapterRepository.findById(chapterId)
-                .orElseThrow(() -> new IllegalArgumentException("Chapter not found: " + chapterId));
+    private static String archiveFilename(ChapterEntity chapter) {
+        String filename = chapter.getOriginalFilename();
+        if (filename == null || filename.isBlank()) {
+            return "chapter-" + chapter.getId() + ".cbz";
+        }
 
-        Path targetPath = resolveChapterFilePath(chapter);
+        Path basename = Path.of(filename).getFileName();
+        if (basename == null || !filename.equals(basename.toString()) || ".".equals(filename) || "..".equals(filename)) {
+            throw new IllegalStateException("Invalid archive filename for chapter " + chapter.getId());
+        }
+        return filename;
+    }
+
+    public <T> T withCachedChapter(long chapterId, CheckedPathFunction<T> reader) throws IOException {
         ReadWriteLock rwLock = getChapterLock(chapterId);
         Lock readLock = rwLock.readLock();
         Lock writeLock = rwLock.writeLock();
 
         // Fast path: ReadLock + Files.exists() as primary source of truth
         readLock.lock();
-        if (Files.isRegularFile(targetPath)) {
-            try {
+        try {
+            ChapterEntity chapter = chapterRepository.findById(chapterId)
+                    .orElseThrow(() -> new IllegalArgumentException("Chapter not found: " + chapterId));
+            Path targetPath = resolveChapterFilePath(chapter);
+            if (Files.isRegularFile(targetPath)) {
                 lastAccessedMap.put(chapterId, Instant.now());
                 return reader.apply(targetPath);
-            } finally {
-                readLock.unlock();
             }
+        } finally {
+            readLock.unlock();
         }
-        readLock.unlock();
 
         // Slow path: Cache miss -> WriteLock + Double-Check + Download -> Downgrade to ReadLock
         writeLock.lock();
         boolean readLockAcquired = false;
-        Path effectivePath = targetPath;
+        Path effectivePath;
         try {
-            chapter = chapterRepository.findById(chapterId)
+            ChapterEntity chapter = chapterRepository.findById(chapterId)
                     .orElseThrow(() -> new IllegalArgumentException("Chapter not found: " + chapterId));
             effectivePath = resolveChapterFilePath(chapter);
             if (!Files.isRegularFile(effectivePath)) {
