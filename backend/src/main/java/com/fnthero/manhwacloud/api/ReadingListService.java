@@ -12,6 +12,7 @@ import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.VolumeEntity;
 import com.fnthero.manhwacloud.domain.VolumeRepository;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -80,6 +81,7 @@ public class ReadingListService {
     private final VolumeRepository volumeRepository;
     private final ReadingProgressRepository progressRepository;
     private final EntityManager entityManager;
+    private final ContentAccessService contentAccessService;
 
     public ReadingListService(
             ReadingListRepository readingListRepository,
@@ -89,7 +91,8 @@ public class ReadingListService {
             SeriesRepository seriesRepository,
             VolumeRepository volumeRepository,
             ReadingProgressRepository progressRepository,
-            EntityManager entityManager
+            EntityManager entityManager,
+            ContentAccessService contentAccessService
     ) {
         this.readingListRepository = readingListRepository;
         this.readingListItemRepository = readingListItemRepository;
@@ -99,6 +102,7 @@ public class ReadingListService {
         this.volumeRepository = volumeRepository;
         this.progressRepository = progressRepository;
         this.entityManager = entityManager;
+        this.contentAccessService = contentAccessService;
     }
 
     @Transactional(readOnly = true)
@@ -176,7 +180,8 @@ public class ReadingListService {
             Long seriesId
     ) {
         ReadingListEntity list = findOwnedListOrThrow(userId, listId);
-        List<Long> candidateChapterIds = resolveCandidateChapterIds(chapterIds, volumeId, seriesId);
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
+        List<Long> candidateChapterIds = resolveCandidateChapterIds(access, chapterIds, volumeId, seriesId);
 
         List<ReadingListItemEntity> existingItems =
                 readingListItemRepository.findByReadingListIdOrderBySortOrderAscIdAsc(listId);
@@ -270,12 +275,19 @@ public class ReadingListService {
         return buildDetailDto(userId, savedList, remaining);
     }
 
-    private List<Long> resolveCandidateChapterIds(List<Long> chapterIds, Long volumeId, Long seriesId) {
+    private List<Long> resolveCandidateChapterIds(
+            ContentAccessService.AccessContext access,
+            List<Long> chapterIds,
+            Long volumeId,
+            Long seriesId
+    ) {
         List<Long> candidates = new ArrayList<>();
 
         if (seriesId != null) {
-            if (!seriesRepository.existsById(seriesId)) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + seriesId);
+            SeriesEntity series = seriesRepository.findById(seriesId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + seriesId));
+            if (!access.canAccessSeries(series)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this series");
             }
             for (ChapterEntity ch : readingProgressBatchService.getOrderedSeriesChapters(seriesId)) {
                 candidates.add(ch.getId());
@@ -283,8 +295,13 @@ public class ReadingListService {
         }
 
         if (volumeId != null) {
-            if (!volumeRepository.existsById(volumeId)) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Volume not found: " + volumeId);
+            VolumeEntity volume = volumeRepository.findById(volumeId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Volume not found: " + volumeId));
+            if (volume.getSeriesId() != null) {
+                SeriesEntity series = seriesRepository.findById(volume.getSeriesId()).orElse(null);
+                if (series != null && !access.canAccessSeries(series)) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this series");
+                }
             }
             List<ChapterEntity> volumeChapters = chapterRepository.findByVolumeIdOrderByChapterNumberAsc(volumeId).stream()
                     .sorted(Comparator
@@ -292,6 +309,9 @@ public class ReadingListService {
                             .thenComparingLong(ch -> ch.getId() != null ? ch.getId() : 0L))
                     .toList();
             for (ChapterEntity ch : volumeChapters) {
+                if (!access.canAccessLibrary(ch.getLibraryId())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this chapter");
+                }
                 candidates.add(ch.getId());
             }
         }
@@ -305,15 +325,41 @@ public class ReadingListService {
                 distinctRequested.add(chId);
             }
             Map<Long, ChapterEntity> existingChapters = loadChaptersByIds(distinctRequested);
+            Set<Long> requestedSeriesIds = new LinkedHashSet<>();
             for (Long requestedId : distinctRequested) {
-                if (!existingChapters.containsKey(requestedId)) {
+                ChapterEntity ch = existingChapters.get(requestedId);
+                if (ch == null) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found: " + requestedId);
+                }
+                if (ch.getSeriesId() != null) {
+                    requestedSeriesIds.add(ch.getSeriesId());
+                }
+            }
+            Map<Long, SeriesEntity> requestedSeriesById = loadSeriesByIds(requestedSeriesIds);
+            for (Long requestedId : distinctRequested) {
+                ChapterEntity ch = existingChapters.get(requestedId);
+                if (!canAccessChapter(access, ch, requestedSeriesById.get(ch.getSeriesId()))) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this chapter");
                 }
             }
             candidates.addAll(chapterIds);
         }
 
         return candidates;
+    }
+
+    private static boolean canAccessChapter(
+            ContentAccessService.AccessContext access,
+            ChapterEntity chapter,
+            SeriesEntity series
+    ) {
+        if (access.admin()) {
+            return true;
+        }
+        if (!access.canAccessLibrary(chapter.getLibraryId())) {
+            return false;
+        }
+        return series == null || access.canAccessSeries(series);
     }
 
     private List<ReadingListSummaryDto> buildSummaryDtos(long userId, List<ReadingListEntity> lists) {
@@ -336,6 +382,7 @@ public class ReadingListService {
         }
         Map<Long, SeriesEntity> seriesById = loadSeriesByIds(seriesIds);
         Map<Long, ReadingProgressEntity> progressByChapterId = loadProgressByChapterIds(userId, allChapterIds);
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
 
         List<ReadingListSummaryDto> summaries = new ArrayList<>(lists.size());
         for (ReadingListEntity list : lists) {
@@ -350,6 +397,10 @@ public class ReadingListService {
                 if (chapter == null) {
                     continue;
                 }
+                SeriesEntity series = seriesById.get(chapter.getSeriesId());
+                if (!canAccessChapter(access, chapter, series)) {
+                    continue;
+                }
                 itemCount++;
                 ReadingProgressEntity rp = progressByChapterId.get(chapter.getId());
                 if (rp != null && rp.isCompleted()) {
@@ -357,7 +408,7 @@ public class ReadingListService {
                 }
                 if (!firstResolved) {
                     firstResolved = true;
-                    coverPath = resolveCoverPath(chapter, seriesById.get(chapter.getSeriesId()));
+                    coverPath = resolveCoverPath(chapter, series);
                 }
             }
 
@@ -414,6 +465,7 @@ public class ReadingListService {
         Map<Long, SeriesEntity> seriesById = loadSeriesByIds(seriesIds);
         Map<Long, VolumeEntity> volumesById = loadVolumesByIds(volumeIds);
         Map<Long, ReadingProgressEntity> progressByChapterId = loadProgressByChapterIds(userId, chapterIds);
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
 
         List<ReadingListItemDto> itemDtos = new ArrayList<>(rawItems.size());
         int completedCount = 0;
@@ -422,6 +474,10 @@ public class ReadingListService {
         for (ReadingListItemEntity item : rawItems) {
             ChapterEntity chapter = chaptersById.get(item.getChapterId());
             if (chapter == null) {
+                continue;
+            }
+            SeriesEntity series = seriesById.get(chapter.getSeriesId());
+            if (!canAccessChapter(access, chapter, series)) {
                 continue;
             }
             ReadingProgressEntity rpEntity = progressByChapterId.get(chapter.getId());
@@ -434,7 +490,6 @@ public class ReadingListService {
                 firstIncompleteChapterId = chapter.getId();
             }
 
-            SeriesEntity series = seriesById.get(chapter.getSeriesId());
             VolumeEntity volume = volumesById.get(chapter.getVolumeId());
             long resolvedSeriesId = series != null
                     ? series.getId()

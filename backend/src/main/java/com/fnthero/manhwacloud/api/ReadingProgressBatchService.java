@@ -9,6 +9,7 @@ import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.VolumeEntity;
 import com.fnthero.manhwacloud.domain.VolumeRepository;
+import com.fnthero.manhwacloud.security.ContentAccessService;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -41,17 +42,20 @@ public class ReadingProgressBatchService {
     private final ChapterRepository chapterRepository;
     private final VolumeRepository volumeRepository;
     private final SeriesRepository seriesRepository;
+    private final ContentAccessService contentAccessService;
 
     public ReadingProgressBatchService(
             ReadingProgressRepository progressRepository,
             ChapterRepository chapterRepository,
             VolumeRepository volumeRepository,
-            SeriesRepository seriesRepository
+            SeriesRepository seriesRepository,
+            ContentAccessService contentAccessService
     ) {
         this.progressRepository = progressRepository;
         this.chapterRepository = chapterRepository;
         this.volumeRepository = volumeRepository;
         this.seriesRepository = seriesRepository;
+        this.contentAccessService = contentAccessService;
     }
 
     @Transactional(readOnly = true)
@@ -76,18 +80,21 @@ public class ReadingProgressBatchService {
     @Transactional
     public BatchReadResponse markChapterRead(long userId, long chapterId) {
         ChapterEntity chapter = findChapterOrThrow(chapterId);
+        assertCanAccessChapter(userId, chapter);
         return markChaptersReadInternal(userId, chapter.getSeriesId(), List.of(chapter));
     }
 
     @Transactional
     public BatchReadResponse markChapterUnread(long userId, long chapterId) {
         ChapterEntity chapter = findChapterOrThrow(chapterId);
+        assertCanAccessChapter(userId, chapter);
         return markChaptersUnreadInternal(userId, chapter.getSeriesId(), List.of(chapter));
     }
 
     @Transactional
     public BatchReadResponse markPreviousChaptersRead(long userId, long chapterId) {
         ChapterEntity anchor = findChapterOrThrow(chapterId);
+        assertCanAccessChapter(userId, anchor);
         List<ChapterEntity> ordered = getOrderedSeriesChapters(anchor.getSeriesId());
         int anchorIndex = -1;
         for (int i = 0; i < ordered.size(); i++) {
@@ -105,6 +112,7 @@ public class ReadingProgressBatchService {
     @Transactional
     public BatchReadResponse markVolumeRead(long userId, long volumeId) {
         VolumeEntity volume = findVolumeOrThrow(volumeId);
+        assertCanAccessSeries(userId, findSeriesOrThrow(volume.getSeriesId()));
         List<ChapterEntity> volChapters = getOrderedVolumeChapters(volumeId);
         return markChaptersReadInternal(userId, volume.getSeriesId(), volChapters);
     }
@@ -112,6 +120,7 @@ public class ReadingProgressBatchService {
     @Transactional
     public BatchReadResponse markVolumeUnread(long userId, long volumeId) {
         VolumeEntity volume = findVolumeOrThrow(volumeId);
+        assertCanAccessSeries(userId, findSeriesOrThrow(volume.getSeriesId()));
         List<ChapterEntity> volChapters = getOrderedVolumeChapters(volumeId);
         return markChaptersUnreadInternal(userId, volume.getSeriesId(), volChapters);
     }
@@ -119,6 +128,7 @@ public class ReadingProgressBatchService {
     @Transactional
     public BatchReadResponse markSeriesRead(long userId, long seriesId) {
         SeriesEntity series = findSeriesOrThrow(seriesId);
+        assertCanAccessSeries(userId, series);
         List<ChapterEntity> ordered = getOrderedSeriesChapters(series.getId());
         return markChaptersReadInternal(userId, series.getId(), ordered);
     }
@@ -126,6 +136,7 @@ public class ReadingProgressBatchService {
     @Transactional
     public BatchReadResponse markSeriesUnread(long userId, long seriesId) {
         SeriesEntity series = findSeriesOrThrow(seriesId);
+        assertCanAccessSeries(userId, series);
         List<ChapterEntity> ordered = getOrderedSeriesChapters(series.getId());
         return markChaptersUnreadInternal(userId, series.getId(), ordered);
     }
@@ -258,6 +269,30 @@ public class ReadingProgressBatchService {
                         .comparingDouble((ChapterEntity ch) -> ch.getChapterNumber() != null ? ch.getChapterNumber() : 0.0)
                         .thenComparingLong(ch -> ch.getId() != null ? ch.getId() : 0L))
                 .toList();
+    }
+
+    private void assertCanAccessChapter(long userId, ChapterEntity chapter) {
+        ContentAccessService.AccessContext context = contentAccessService.resolveContextByUserId(userId);
+        if (context.admin()) {
+            return;
+        }
+        if (!context.canAccessLibrary(chapter.getLibraryId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this chapter");
+        }
+        if (chapter.getSeriesId() != null) {
+            seriesRepository.findById(chapter.getSeriesId()).ifPresent(series -> {
+                if (!context.canAccessSeries(series)) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this chapter");
+                }
+            });
+        }
+    }
+
+    private void assertCanAccessSeries(long userId, SeriesEntity series) {
+        ContentAccessService.AccessContext context = contentAccessService.resolveContextByUserId(userId);
+        if (!context.canAccessSeries(series)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this series");
+        }
     }
 
     private ChapterEntity findChapterOrThrow(long chapterId) {

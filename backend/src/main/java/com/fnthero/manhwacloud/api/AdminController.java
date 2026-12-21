@@ -28,18 +28,23 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -69,6 +74,7 @@ public class AdminController {
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
     private final UserAuthCache userAuthCache;
+    private final JdbcTemplate jdbcTemplate;
 
     public AdminController(
             GoogleDriveOAuthService oauthService,
@@ -82,7 +88,8 @@ public class AdminController {
             ChapterCacheResolver cacheResolver,
             PasswordEncoder passwordEncoder,
             AppProperties appProperties,
-            UserAuthCache userAuthCache
+            UserAuthCache userAuthCache,
+            JdbcTemplate jdbcTemplate
     ) {
         this.oauthService = oauthService;
         this.cacheEvictionScheduler = cacheEvictionScheduler;
@@ -96,6 +103,7 @@ public class AdminController {
         this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
         this.userAuthCache = userAuthCache;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @GetMapping("/gdrive/status")
@@ -360,6 +368,51 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/users/{id}/library-access")
+    public UserLibraryAccessResponse getUserLibraryAccess(@PathVariable long id) {
+        if (!userRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + id);
+        }
+        List<Long> libraryIds = jdbcTemplate.queryForList(
+                "SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id ASC",
+                Long.class,
+                id
+        );
+        return new UserLibraryAccessResponse(libraryIds);
+    }
+
+    @PutMapping("/users/{id}/library-access")
+    @Transactional
+    public UserLibraryAccessResponse updateUserLibraryAccess(
+            @PathVariable long id,
+            @RequestBody(required = false) UserLibraryAccessRequest request
+    ) {
+        if (!userRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + id);
+        }
+        Set<Long> distinctIds = new LinkedHashSet<>();
+        if (request != null && request.libraryIds() != null) {
+            for (Long libraryId : request.libraryIds()) {
+                if (libraryId == null || !libraryRepository.existsById(libraryId)) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Library not found: " + libraryId);
+                }
+                distinctIds.add(libraryId);
+            }
+        }
+        List<Long> sortedIds = new ArrayList<>(distinctIds);
+        sortedIds.sort(Long::compareTo);
+        jdbcTemplate.update("DELETE FROM user_library_access WHERE user_id = ?", id);
+        for (Long libraryId : sortedIds) {
+            jdbcTemplate.update(
+                    "INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)",
+                    id,
+                    libraryId
+            );
+        }
+        userAuthCache.invalidate(id);
+        return new UserLibraryAccessResponse(sortedIds);
+    }
+
     private static String normalizeRole(String role) {
         if (role != null && "ADMIN".equalsIgnoreCase(role.trim())) {
             return "ADMIN";
@@ -391,6 +444,12 @@ public class AdminController {
             String maxAgeRating,
             String newPassword
     ) {
+    }
+
+    public record UserLibraryAccessRequest(List<Long> libraryIds) {
+    }
+
+    public record UserLibraryAccessResponse(List<Long> libraryIds) {
     }
 
     @GetMapping("/filesystem/dirs")

@@ -203,6 +203,33 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    @PutMapping("/password")
+    @Transactional
+    public Map<String, String> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse
+    ) {
+        AuthenticatedUser principal = requirePrincipal(authentication);
+        UserEntity user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다.");
+        }
+        if (request.newPassword() == null || request.newPassword().length() < 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비밀번호는 6자 이상이어야 합니다.");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        user = userRepository.save(user);
+        userAuthCache.invalidate(user.getId());
+        issueAuthCookie(user, httpRequest, httpResponse);
+        return Map.of("message", "Password updated");
+    }
+
     @PostMapping("/opds-key")
     public Map<String, String> regenerateOpdsKey(Authentication authentication, HttpServletRequest request) {
         AuthenticatedUser principal = requirePrincipal(authentication);
@@ -275,6 +302,12 @@ public class AuthController {
     }
 
     public record DefaultLibraryViewRequest(@NotBlank @Pattern(regexp = "grid|list") String defaultLibraryView) {
+    }
+
+    public record ChangePasswordRequest(
+            @NotBlank @Size(max = 128) String currentPassword,
+            @NotBlank @Size(min = 6, max = 128) String newPassword
+    ) {
     }
 
     public record UserDto(

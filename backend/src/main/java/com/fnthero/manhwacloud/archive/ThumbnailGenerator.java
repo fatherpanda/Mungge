@@ -1,5 +1,6 @@
 package com.fnthero.manhwacloud.archive;
 
+import com.drew.imaging.ImageProcessingException;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -13,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
@@ -67,6 +69,8 @@ public class ThumbnailGenerator {
         boolean moved = false;
         try {
             if (cwebpAvailable) {
+                enforcePixelLimitBeforeCli(sourceImage, sourceImage.getFileName() != null
+                        ? sourceImage.getFileName().toString() : "");
                 try {
                     runCwebp(sourceImage, tempOutput, maxHeight);
                 } catch (IOException e) {
@@ -96,6 +100,7 @@ public class ThumbnailGenerator {
         if (!entryName.toLowerCase(Locale.ROOT).endsWith(".avif")) {
             return generateThumbnail(sourceImage, targetFile, PAGE_PREVIEW_HEIGHT);
         }
+        enforcePixelLimitBeforeCli(sourceImage, entryName);
         Path decoded = Files.createTempFile("manhwa-avif-preview-", ".png");
         try {
             runImageCommand(new ProcessBuilder("avifdec", "-j", "1", sourceImage.toString(), decoded.toString()),
@@ -179,6 +184,32 @@ public class ThumbnailGenerator {
             drainThread.join(2_000L);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    public static void enforcePixelLimitBeforeCli(Path sourceImage, String entryName) throws IOException {
+        Optional<PageImageDimensions> dimensions;
+        try {
+            byte[] imageBytes = Files.readAllBytes(sourceImage);
+            String resolvedName = (entryName != null && !entryName.isBlank())
+                    ? entryName
+                    : (sourceImage.getFileName() != null ? sourceImage.getFileName().toString() : "");
+            dimensions = PageImageDimensions.read(imageBytes, resolvedName);
+        } catch (IOException | ImageProcessingException | RuntimeException e) {
+            return;
+        }
+        if (dimensions.isEmpty()) {
+            return;
+        }
+        int width = dimensions.get().width();
+        int height = dimensions.get().height();
+        if (width <= 0 || height <= 0) {
+            throw new IOException("Invalid image dimensions (" + width + "x" + height + "): " + sourceImage);
+        }
+        long pixels = (long) width * (long) height;
+        if (pixels > MAX_IMAGE_PIXELS) {
+            throw new IOException("Image exceeds maximum allowed pixel count ("
+                    + width + "x" + height + " = " + pixels + " > " + MAX_IMAGE_PIXELS + "): " + sourceImage);
         }
     }
 
