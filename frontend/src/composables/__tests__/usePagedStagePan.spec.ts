@@ -5,9 +5,12 @@ import {
   canWheelPanViewport,
   computeHeightEdgeOverscrollSide,
   computeHeightEdgePullOffset,
+  computeWheelZoomScale,
   PAGED_EDGE_PULL_MAX,
   PAGED_EDGE_TURN_THRESHOLD,
   PAGED_PAN_DRAG_THRESHOLD,
+  PAGED_ZOOM_MAX,
+  PAGED_ZOOM_MIN,
   resetScrollPosition,
   resolveDragScrollAlign,
   resolveDragSlideDirection,
@@ -91,6 +94,7 @@ describe('canWheelPanViewport', () => {
     expect(canWheelPanViewport(el, 'height', { ...wheel, deltaX: 120 })).toBe(false)
     expect(canWheelPanViewport(el, 'height', { ...wheel, deltaX: -120 })).toBe(true)
     expect(canWheelPanViewport(el, 'height', { ...wheel, deltaX: -120, ctrlKey: true })).toBe(false)
+    expect(canWheelPanViewport(el, 'height', { ...wheel, deltaX: -120, metaKey: true })).toBe(false)
 
     el.scrollLeft = 0
     expect(canWheelPanViewport(el, 'height', { ...wheel, shiftKey: true })).toBe(true)
@@ -308,6 +312,112 @@ describe('usePagedStagePan', () => {
     pan.handlePointerMove(createPointerEvent({ pointerType: 'mouse', clientX: 100, clientY: 200 }))
     expect(pan.isDragging.value).toBe(false)
     expect(el.scrollTop).toBe(190)
+  })
+})
+
+describe('computeWheelZoomScale', () => {
+  it('zooms smoothly between 1x and 3x and snaps near 1x back to 1', () => {
+    const zoomedIn = computeWheelZoomScale(1, -120)
+    expect(zoomedIn).toBeGreaterThan(1.2)
+    expect(zoomedIn).toBeLessThan(1.4)
+
+    const zoomedOut = computeWheelZoomScale(zoomedIn, 120)
+    expect(zoomedOut).toBe(PAGED_ZOOM_MIN)
+
+    expect(computeWheelZoomScale(1.01, 5)).toBe(PAGED_ZOOM_MIN)
+    expect(computeWheelZoomScale(2.8, -500)).toBe(PAGED_ZOOM_MAX)
+    expect(computeWheelZoomScale(1.2, 500)).toBe(PAGED_ZOOM_MIN)
+  })
+
+  it('normalizes line/page delta modes and ignores zero or non-finite deltas', () => {
+    expect(computeWheelZoomScale(1.5, 0)).toBe(1.5)
+    expect(computeWheelZoomScale(1.5, Number.NaN)).toBe(1.5)
+    expect(computeWheelZoomScale(1, -5, 1)).toBeGreaterThan(1.1)
+    expect(computeWheelZoomScale(1, -1, 2)).toBeGreaterThan(1.5)
+  })
+})
+
+describe('usePagedStagePan zoomed drag panning', () => {
+  it('pans panX/panY with mouse drag when zoomed without scrolling or triggering edge turns', () => {
+    const el = createMockViewport({
+      clientWidth: 400,
+      scrollWidth: 1000,
+      clientHeight: 600,
+      scrollHeight: 1000,
+      scrollLeft: 200,
+      scrollTop: 150,
+    })
+    const zoomScale = ref(2)
+    const panX = ref(10)
+    const panY = ref(-20)
+    const onEdgeTurn = vi.fn()
+    const pan = usePagedStagePan({
+      viewport: ref(el),
+      fitMode: ref<PageFitMode>('height'),
+      readDirection: ref<ReadDirection>('LTR'),
+      zoomScale,
+      panX,
+      panY,
+      onEdgeTurn,
+    })
+
+    expect(pan.syncScrollable()).toBe(true)
+
+    // Movement below threshold does not start dragging or pan
+    pan.handlePointerDown(createPointerEvent({ type: 'pointerdown', clientX: 200, clientY: 200 }))
+    pan.handlePointerMove(createPointerEvent({ type: 'pointermove', clientX: 203, clientY: 202 }))
+    expect(pan.isDragging.value).toBe(false)
+    expect(panX.value).toBe(10)
+    expect(panY.value).toBe(-20)
+
+    // Drag past threshold updates panX/panY only
+    pan.handlePointerMove(createPointerEvent({ type: 'pointermove', clientX: 320, clientY: 140 }))
+    expect(pan.isDragging.value).toBe(true)
+    expect(panX.value).toBe(130)
+    expect(panY.value).toBe(-80)
+    expect(el.scrollLeft).toBe(200)
+    expect(el.scrollTop).toBe(150)
+
+    pan.handlePointerEnd(createPointerEvent({ type: 'pointerup', clientX: 320, clientY: 140 }))
+    expect(pan.isDragging.value).toBe(false)
+    expect(onEdgeTurn).not.toHaveBeenCalled()
+
+    // Follow-up click is suppressed so click zones do not turn pages
+    const click = createClickEvent(1)
+    pan.handleClickCapture(click)
+    expect(click.preventDefault).toHaveBeenCalledTimes(1)
+    expect(click.stopPropagation).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores touch and secondary mouse button drags when zoomed', () => {
+    const el = createMockViewport({
+      clientWidth: 400,
+      scrollWidth: 400,
+      clientHeight: 600,
+      scrollHeight: 600,
+    })
+    const panX = ref(0)
+    const panY = ref(0)
+    const pan = usePagedStagePan({
+      viewport: ref(el),
+      fitMode: ref<PageFitMode>('screen'),
+      readDirection: ref<ReadDirection>('RTL'),
+      zoomScale: ref(2),
+      panX,
+      panY,
+    })
+
+    // Touch drag while zoomed is handled by ReaderView touch handlers
+    pan.handlePointerDown(createPointerEvent({ type: 'pointerdown', pointerType: 'touch', clientX: 100, clientY: 100 }))
+    pan.handlePointerMove(createPointerEvent({ type: 'pointermove', pointerType: 'touch', clientX: 200, clientY: 200 }))
+    expect(pan.isDragging.value).toBe(false)
+    expect(panX.value).toBe(0)
+
+    // Secondary button ignored
+    pan.handlePointerDown(createPointerEvent({ type: 'pointerdown', pointerType: 'mouse', button: 2, clientX: 100, clientY: 100 }))
+    pan.handlePointerMove(createPointerEvent({ type: 'pointermove', pointerType: 'mouse', button: 2, clientX: 200, clientY: 200 }))
+    expect(pan.isDragging.value).toBe(false)
+    expect(panX.value).toBe(0)
   })
 })
 

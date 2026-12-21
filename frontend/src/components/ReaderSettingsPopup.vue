@@ -21,9 +21,13 @@ const props = withDefaults(
     sources: ReaderSettingSources
     saving?: boolean
     deviceKey: ReaderDeviceKey
+    isAdmin?: boolean
+    saveAsPublic?: boolean
   }>(),
   {
     saving: false,
+    isAdmin: false,
+    saveAsPublic: false,
   },
 )
 
@@ -34,6 +38,7 @@ const emit = defineEmits<{
   'set-cover': []
   'select-device': [key: ReaderDeviceKey]
   'clear-device': []
+  'update:save-as-public': [value: boolean]
 }>()
 
 const directionOptions = computed<{ value: ReadDirection; label: string }[]>(() => [
@@ -110,6 +115,11 @@ function onFirstPageChange(event: Event): void {
   emit('update-field', 'firstPageSingle', checked)
 }
 
+function onSaveAsPublicChange(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  emit('update:save-as-public', checked)
+}
+
 function onWebtoonSliderInput(event: Event): void {
   webtoonMarginDraft.value = (event.target as HTMLInputElement).valueAsNumber
 }
@@ -151,6 +161,31 @@ function onWebtoonSliderChange(event: Event): void {
         <button v-if="deviceKey !== 'DEFAULT'" type="button" :disabled="saving" class="underline" @click="emit('clear-device')">
           {{ t('readerSettings.clearDeviceProfile') }}
         </button>
+      </label>
+      <label
+        v-if="isAdmin"
+        class="flex items-start gap-2.5 p-2.5 rounded-[var(--radius-md)] border border-[var(--reader-chrome-border)] bg-[var(--reader-control-bg)]"
+        :class="deviceKey !== 'DEFAULT' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'"
+      >
+        <input
+          type="checkbox"
+          :checked="saveAsPublic && deviceKey === 'DEFAULT'"
+          :disabled="saving || deviceKey !== 'DEFAULT'"
+          class="mt-0.5 w-4 h-4 accent-[var(--primary)] cursor-pointer disabled:cursor-not-allowed shrink-0"
+          @change="onSaveAsPublicChange"
+        />
+        <span class="min-w-0">
+          <span class="block font-medium text-[var(--reader-text)]">
+            {{ t('reader.saveAsSharedDefault') }}
+          </span>
+          <span class="block text-[var(--text-2xs)] text-[var(--reader-text-muted)] mt-0.5">
+            {{
+              deviceKey !== 'DEFAULT'
+                ? t('reader.sharedDefaultPersonalDeviceHint')
+                : t('reader.saveAsSharedDefaultHelp')
+            }}
+          </span>
+        </span>
       </label>
       <!-- Header -->
       <div class="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--reader-chrome-border)]">

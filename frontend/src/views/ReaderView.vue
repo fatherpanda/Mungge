@@ -16,6 +16,7 @@ import { useChapterDownloadPolling } from '@/composables/useChapterDownloadPolli
 import { useWebtoonPosition } from '@/composables/useWebtoonPosition'
 import {
   canWheelPanViewport,
+  computeWheelZoomScale,
   resolveDragScrollAlign,
   resolveDragSlideDirection,
   resolveNavigationSlideDirection,
@@ -35,12 +36,15 @@ import {
   upsertBookmark,
   type PageBookmark,
 } from '@/api/library'
+import { useAuthStore } from '@/stores/auth'
 import { useReaderStore } from '@/stores/reader'
 import type { Chapter, ChapterPage, ReaderSettingKey, ResolvedReaderSettings } from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const readerStore = useReaderStore()
+const isAdmin = computed(() => authStore.isAdmin)
 
 const toastMessage = ref<string | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -170,6 +174,7 @@ function clearPagedScrollResetState(): void {
 }
 
 function resetZoom(): void {
+  cancelPagedDrag()
   zoomScale.value = 1
   panX.value = 0
   panY.value = 0
@@ -371,6 +376,8 @@ const {
   settings,
   sources,
   saving: savingSettings,
+  saveAsPublic,
+  setSaveAsPublic,
   settingSummaryBadge,
   deviceKey,
   selectDevice,
@@ -381,7 +388,16 @@ const {
 } = useReaderSettings({
   seriesId,
   chapterId,
-  onSaved: (_key, scope) => {
+  isAdmin,
+  onSaved: (_key, scope, isPublic) => {
+    if (isPublic) {
+      showToast(
+        scope === 'CHAPTER'
+          ? t('reader.savedSharedForThisVolume')
+          : t('reader.savedSharedForSeries'),
+      )
+      return
+    }
     const label = scope === 'CHAPTER' ? t('reader.savedForThisVolume') : t('reader.seriesSettingsSaved')
     showToast(label)
   },
@@ -485,6 +501,8 @@ const {
   fitMode: fitModeRef,
   readDirection: readDirectionRef,
   zoomScale,
+  panX,
+  panY,
   onUserScroll: () => {
     clearPagedScrollResetState()
   },
@@ -498,7 +516,9 @@ const activeEdgePullX = computed(() =>
 )
 
 const pagedPullTransitionClass = computed(() => {
-  if (zoomScale.value > 1.05) return 'transition-transform duration-75'
+  if (zoomScale.value > 1.05) {
+    return isPagedDragging.value ? '' : 'transition-transform duration-75'
+  }
   if (isPointerPullSnapping.value) {
     return 'transition-transform duration-[220ms] ease-out motion-reduce:transition-none'
   }
@@ -540,13 +560,27 @@ function schedulePagedScrollReset(): void {
 }
 
 function handlePagedWheel(event: WheelEvent): void {
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    const nextScale = computeWheelZoomScale(zoomScale.value, event.deltaY, event.deltaMode)
+    if (nextScale <= 1.02) {
+      resetZoom()
+    } else {
+      zoomScale.value = nextScale
+    }
+    return
+  }
   if (zoomScale.value <= 1.05 && canWheelPanViewport(pagedViewport.value, settings.value.fitMode, event)) {
     clearPagedScrollResetState()
   }
 }
 
 const pagedViewportClass = computed(() => {
-  if (zoomScale.value > 1.05 || settings.value.fitMode === 'screen') {
+  if (zoomScale.value > 1.05) {
+    const zoomCursor = isPagedDragging.value ? 'cursor-grabbing' : 'cursor-grab'
+    return ['grid-cols-[100%] grid-rows-[100%] overflow-hidden touch-none', zoomCursor]
+  }
+  if (settings.value.fitMode === 'screen') {
     return 'grid-cols-[100%] grid-rows-[100%] overflow-hidden touch-none'
   }
   const cursorClass = isPagedDragging.value
@@ -610,7 +644,10 @@ const pagedImageClass = computed(() => {
 })
 
 const pagedZoneCursorClass = computed(() => {
-  if (zoomScale.value > 1.05 || settings.value.fitMode === 'screen') {
+  if (zoomScale.value > 1.05) {
+    return isPagedDragging.value ? 'cursor-grabbing' : 'cursor-grab'
+  }
+  if (settings.value.fitMode === 'screen') {
     return 'cursor-pointer'
   }
   if (isPagedDragging.value) return 'cursor-grabbing'
@@ -1813,7 +1850,7 @@ onUnmounted(() => {
           @lostpointercapture="handlePagedPointerEnd"
           @click.capture="handlePagedClickCapture"
           @dragstart.prevent
-          @wheel.passive="handlePagedWheel"
+          @wheel="handlePagedWheel"
           @touchstart="handleStageTouchStart"
           @touchmove="handleStageTouchMove"
           @touchend="handleStageTouchEnd"
@@ -2158,8 +2195,11 @@ onUnmounted(() => {
       :sources="sources"
       :saving="savingSettings"
       :device-key="deviceKey"
+      :is-admin="isAdmin"
+      :save-as-public="saveAsPublic"
       @select-device="selectDevice"
       @clear-device="clearDeviceOverrides"
+      @update:save-as-public="setSaveAsPublic"
       @close="readerStore.settingsPopupOpen = false"
       @update-field="handleUpdateSetting"
       @reset-field="resetField"
