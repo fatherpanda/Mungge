@@ -1,6 +1,7 @@
 package com.fnthero.manhwacloud.security;
 
 import com.fnthero.manhwacloud.domain.UserEntity;
+import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.domain.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -48,6 +49,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
     private final UserAuthCache userAuthCache;
+    private final UserPermissionService userPermissionService;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Object setupLock = new Object();
     private final ConcurrentHashMap<String, Deque<Instant>> loginAttempts = new ConcurrentHashMap<>();
@@ -56,12 +58,14 @@ public class AuthController {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenService jwtTokenService,
-            UserAuthCache userAuthCache
+            UserAuthCache userAuthCache,
+            UserPermissionService userPermissionService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
         this.userAuthCache = userAuthCache;
+        this.userPermissionService = userPermissionService;
     }
 
     @GetMapping("/status")
@@ -188,6 +192,7 @@ public class AuthController {
         AuthenticatedUser principal = requirePrincipal(authentication);
         UserEntity user = userRepository.findById(principal.userId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        userPermissionService.requirePermission(user, UserPermission.CHANGE_PASSWORD);
         return UserDto.from(user);
     }
 
@@ -214,6 +219,7 @@ public class AuthController {
         AuthenticatedUser principal = requirePrincipal(authentication);
         UserEntity user = userRepository.findById(principal.userId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        userPermissionService.requirePermission(user, UserPermission.CHANGE_PASSWORD);
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다.");
@@ -235,6 +241,7 @@ public class AuthController {
         AuthenticatedUser principal = requirePrincipal(authentication);
         UserEntity user = userRepository.findById(principal.userId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        userPermissionService.requirePermission(user, UserPermission.CHANGE_PASSWORD);
 
         byte[] raw = new byte[24];
         secureRandom.nextBytes(raw);

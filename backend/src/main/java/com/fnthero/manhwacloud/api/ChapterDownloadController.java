@@ -3,7 +3,9 @@ package com.fnthero.manhwacloud.api;
 import com.fnthero.manhwacloud.cache.ChapterCacheResolver;
 import com.fnthero.manhwacloud.domain.ChapterEntity;
 import com.fnthero.manhwacloud.domain.ChapterRepository;
+import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.security.ContentAccessService;
+import com.fnthero.manhwacloud.security.UserPermissionService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,15 +26,23 @@ public class ChapterDownloadController {
     private final ChapterCacheResolver cache;
     private final ChapterRepository chapters;
     private final ContentAccessService access;
+    private final UserPermissionService permissions;
 
-    public ChapterDownloadController(ChapterCacheResolver cache, ChapterRepository chapters, ContentAccessService access) {
+    public ChapterDownloadController(
+            ChapterCacheResolver cache,
+            ChapterRepository chapters,
+            ContentAccessService access,
+            UserPermissionService permissions
+    ) {
         this.cache = cache;
         this.chapters = chapters;
         this.access = access;
+        this.permissions = permissions;
     }
 
     @GetMapping("/api/chapters/{id}/download")
     public void download(@PathVariable long id, Authentication authentication, HttpServletResponse response) throws IOException {
+        permissions.requirePermission(authentication, UserPermission.FILE_DOWNLOAD);
         write(access.requireAccessibleChapter(authentication, id).getId(), response);
     }
 

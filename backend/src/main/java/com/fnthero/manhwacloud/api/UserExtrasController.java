@@ -11,11 +11,13 @@ import com.fnthero.manhwacloud.domain.PageBookmarkEntity;
 import com.fnthero.manhwacloud.domain.PageBookmarkRepository;
 import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
+import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.domain.WantToReadEntity;
 import com.fnthero.manhwacloud.domain.WantToReadId;
 import com.fnthero.manhwacloud.domain.WantToReadRepository;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.ContentAccessService;
+import com.fnthero.manhwacloud.security.UserPermissionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -51,6 +53,7 @@ public class UserExtrasController {
     private final SeriesRepository seriesRepository;
     private final ChapterRepository chapterRepository;
     private final ContentAccessService contentAccessService;
+    private final UserPermissionService userPermissionService;
 
     public UserExtrasController(
             WantToReadRepository wantToReadRepository,
@@ -59,7 +62,8 @@ public class UserExtrasController {
             CollectionSeriesRepository collectionSeriesRepository,
             SeriesRepository seriesRepository,
             ChapterRepository chapterRepository,
-            ContentAccessService contentAccessService
+            ContentAccessService contentAccessService,
+            UserPermissionService userPermissionService
     ) {
         this.wantToReadRepository = wantToReadRepository;
         this.bookmarkRepository = bookmarkRepository;
@@ -68,6 +72,7 @@ public class UserExtrasController {
         this.seriesRepository = seriesRepository;
         this.chapterRepository = chapterRepository;
         this.contentAccessService = contentAccessService;
+        this.userPermissionService = userPermissionService;
     }
 
     // -------------------------------------------------------------------------
@@ -175,6 +180,7 @@ public class UserExtrasController {
             Authentication authentication
     ) {
         long userId = requireUserId(authentication);
+        userPermissionService.requirePermission(authentication, UserPermission.BOOKMARK_EDIT);
         ChapterController.assertContentVersion(
                 contentAccessService.requireAccessibleChapter(authentication, chapterId), request.contentVersion());
         PageBookmarkEntity entity = bookmarkRepository
@@ -190,6 +196,7 @@ public class UserExtrasController {
     @DeleteMapping("/api/bookmarks/{bookmarkId}")
     public ResponseEntity<Void> deleteBookmark(@PathVariable long bookmarkId, Authentication authentication) {
         long userId = requireUserId(authentication);
+        userPermissionService.requirePermission(authentication, UserPermission.BOOKMARK_EDIT);
         PageBookmarkEntity entity = bookmarkRepository.findById(bookmarkId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bookmark not found: " + bookmarkId));
         if (entity.getUserId() != userId) {
