@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -54,6 +55,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -61,6 +63,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class SeriesController {
 
     private static final Logger log = LoggerFactory.getLogger(SeriesController.class);
+    private static final long MAX_COVER_BYTES = 10L * 1024L * 1024L;
+    private static final Set<String> ALLOWED_COVER_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "gif", "bmp");
+    private static final Set<String> ALLOWED_COVER_CONTENT_TYPES = Set.of(
+            "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp"
+    );
 
     private final SeriesRepository seriesRepository;
     private final VolumeRepository volumeRepository;
@@ -75,6 +82,7 @@ public class SeriesController {
     private final PageThumbnailService pageThumbnails;
     private final ChapterThumbnailBundleRepository thumbnailBundleRepository;
     private final ContentAccessService contentAccessService;
+    private final KavitaCoverService kavitaCoverService;
     private final TransactionTemplate transactionTemplate;
 
     public SeriesController(
@@ -91,6 +99,7 @@ public class SeriesController {
             PageThumbnailService pageThumbnails,
             ChapterThumbnailBundleRepository thumbnailBundleRepository,
             ContentAccessService contentAccessService,
+            KavitaCoverService kavitaCoverService,
             PlatformTransactionManager transactionManager
     ) {
         this.seriesRepository = seriesRepository;
@@ -106,6 +115,7 @@ public class SeriesController {
         this.pageThumbnails = pageThumbnails;
         this.thumbnailBundleRepository = thumbnailBundleRepository;
         this.contentAccessService = contentAccessService;
+        this.kavitaCoverService = kavitaCoverService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -253,6 +263,57 @@ public class SeriesController {
         if (request.tags() != null) {
             seriesTagService.syncSeriesTags(saved.getId(), request.tags());
         }
+        List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(saved.getId());
+        int cloudSyncedChapters = (int) chapters.stream()
+                .filter(ch -> "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType()))
+                .count();
+        List<String> tags = seriesTagService.getTagsBySeriesId(saved.getId());
+        return ApiDtos.SeriesDto.from(saved, chapters.size(), cloudSyncedChapters, tags);
+    }
+
+    @PostMapping(path = "/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiDtos.SeriesDto uploadSeriesCover(
+            @PathVariable long id,
+            @RequestParam("file") MultipartFile file,
+            Authentication authentication
+    ) {
+        requireAdmin(authentication);
+        if (!seriesRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id);
+        }
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cover image file is required");
+        }
+        if (file.getSize() > MAX_COVER_BYTES) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Cover exceeds 10 MiB");
+        }
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename != null && !originalFilename.isBlank()) {
+            int dot = originalFilename.lastIndexOf('.');
+            if (dot < 0 || dot == originalFilename.length() - 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported cover image extension");
+            }
+            String ext = originalFilename.substring(dot + 1).toLowerCase(Locale.ROOT);
+            if (!ALLOWED_COVER_EXTENSIONS.contains(ext)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported cover image extension: " + ext);
+            }
+        }
+        String contentType = file.getContentType();
+        if (contentType != null && !contentType.isBlank()) {
+            String normalizedType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_COVER_CONTENT_TYPES.contains(normalizedType)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported cover image MIME type: " + normalizedType);
+            }
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to read cover image", e);
+        }
+        kavitaCoverService.uploadBytes(KavitaCoverService.Target.SERIES, id, bytes, true);
+        SeriesEntity saved = seriesRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Series not found: " + id));
         List<ChapterEntity> chapters = chapterRepository.findBySeriesIdOrderByChapterNumberAsc(saved.getId());
         int cloudSyncedChapters = (int) chapters.stream()
                 .filter(ch -> "GDRIVE_ENC".equalsIgnoreCase(ch.getStorageType()))

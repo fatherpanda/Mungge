@@ -35,6 +35,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -246,6 +247,31 @@ public class UserExtrasController {
                 ? request.description().trim()
                 : null);
         return ResponseEntity.status(HttpStatus.CREATED).body(toCollectionDto(collectionRepository.save(entity), access));
+    }
+
+    @PutMapping("/api/collections/{id}")
+    public CollectionDto updateCollection(
+            @PathVariable long id,
+            @Valid @RequestBody CollectionRequest request,
+            Authentication authentication
+    ) {
+        long userId = requireUserId(authentication);
+        CollectionEntity entity = collectionRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Collection not found: " + id));
+        if (entity.getUserId() != userId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your collection");
+        }
+        String name = request.name().trim();
+        collectionRepository.findByUserIdAndName(userId, name)
+                .filter(existing -> !Objects.equals(existing.getId(), entity.getId()))
+                .ifPresent(existing -> {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 존재하는 컬렉션입니다: " + name);
+                });
+        entity.setName(name);
+        entity.setDescription((request.description() != null && !request.description().isBlank())
+                ? request.description().trim()
+                : null);
+        return toCollectionDto(collectionRepository.save(entity), contentAccessService.resolveContext(authentication));
     }
 
     @DeleteMapping("/api/collections/{id}")

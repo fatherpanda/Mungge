@@ -95,7 +95,7 @@ public class FilenameSeriesParser {
         int dotIdx = filename.lastIndexOf('.');
         if (dotIdx > 0) {
             String ext = filename.substring(dotIdx + 1);
-            if (ext.matches("(?i)cbz|cbr|cb7|zip|rar|7z|pdf|epub")) {
+            if (ext.matches("(?i)cbz|cbr|cb7|zip|rar|7z")) {
                 return filename.substring(0, dotIdx);
             }
         }
