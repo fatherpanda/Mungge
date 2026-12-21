@@ -13,6 +13,7 @@ import type {
   GDriveTestResponse,
   IngestJob,
   User,
+  UserPermission,
 } from '@/types/models'
 
 export async function getGDriveStatus(): Promise<GDriveStatusResponse> {
@@ -152,6 +153,21 @@ export async function updateUserLibraryAccess(
 ): Promise<{ libraryIds: number[] }> {
   const { data } = await apiClient.put<{ libraryIds: number[] }>(`/admin/users/${userId}/library-access`, {
     libraryIds,
+  })
+  return data
+}
+
+export async function getUserPermissions(userId: number): Promise<{ permissions: UserPermission[] }> {
+  const { data } = await apiClient.get<{ permissions: UserPermission[] }>(`/admin/users/${userId}/permissions`)
+  return data
+}
+
+export async function updateUserPermissions(
+  userId: number,
+  permissions: UserPermission[],
+): Promise<{ permissions: UserPermission[] }> {
+  const { data } = await apiClient.put<{ permissions: UserPermission[] }>(`/admin/users/${userId}/permissions`, {
+    permissions,
   })
   return data
 }
