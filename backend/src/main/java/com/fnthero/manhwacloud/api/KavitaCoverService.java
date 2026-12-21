@@ -46,6 +46,16 @@ public class KavitaCoverService {
 
     public void upload(Target target, long id, String base64, boolean lockCover) {
         byte[] image = decodeImage(base64);
+        uploadBytes(target, id, image, lockCover);
+    }
+
+    public void uploadBytes(Target target, long id, byte[] image, boolean lockCover) {
+        if (image == null || image.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cover image is required");
+        }
+        if (image.length > MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Cover exceeds 10 MiB");
+        }
         validateImage(image);
         String extension = thumbnails.isCwebpAvailable() ? ".webp" : ".jpg";
         String coverPath = "kavita/" + UUID.randomUUID() + extension;

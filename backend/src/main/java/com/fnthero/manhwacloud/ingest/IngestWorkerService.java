@@ -185,6 +185,20 @@ public class IngestWorkerService {
         }
     }
 
+    public List<String> getLibraryWatchPaths(long libraryId) {
+        return persistence.getWatchPaths(persistence.getLibrary(libraryId));
+    }
+
+    public IngestJobEntity retryFailedJob(long libraryId, Path sourceFile) throws IOException {
+        ReentrantLock lock = libraryScanLock(libraryId);
+        lock.lock();
+        try {
+            return ingestFile(libraryId, sourceFile);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public void scanWatchedDirectories(long libraryId, List<Path> directories) {
         ReentrantLock lock = libraryScanLock(libraryId);
         lock.lock();

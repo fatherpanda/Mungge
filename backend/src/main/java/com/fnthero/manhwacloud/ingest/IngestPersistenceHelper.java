@@ -11,6 +11,8 @@ import com.fnthero.manhwacloud.domain.LibraryEntity;
 import com.fnthero.manhwacloud.domain.LibraryFolderEntity;
 import com.fnthero.manhwacloud.domain.LibraryFolderRepository;
 import com.fnthero.manhwacloud.domain.LibraryRepository;
+import com.fnthero.manhwacloud.domain.ReaderSettingEntity;
+import com.fnthero.manhwacloud.domain.ReaderSettingRepository;
 import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.VolumeEntity;
@@ -49,6 +51,7 @@ public class IngestPersistenceHelper {
     private final ChapterPageRepository chapterPageRepository;
     private final IngestJobRepository ingestJobRepository;
     private final SeriesTagService seriesTagService;
+    private final ReaderSettingRepository readerSettingRepository;
 
     public IngestPersistenceHelper(
             LibraryRepository libraryRepository,
@@ -58,7 +61,8 @@ public class IngestPersistenceHelper {
             ChapterRepository chapterRepository,
             ChapterPageRepository chapterPageRepository,
             IngestJobRepository ingestJobRepository,
-            SeriesTagService seriesTagService
+            SeriesTagService seriesTagService,
+            ReaderSettingRepository readerSettingRepository
     ) {
         this.libraryRepository = libraryRepository;
         this.libraryFolderRepository = libraryFolderRepository;
@@ -68,6 +72,7 @@ public class IngestPersistenceHelper {
         this.chapterPageRepository = chapterPageRepository;
         this.ingestJobRepository = ingestJobRepository;
         this.seriesTagService = seriesTagService;
+        this.readerSettingRepository = readerSettingRepository;
     }
 
     @Transactional(readOnly = true)
@@ -488,7 +493,20 @@ public class IngestPersistenceHelper {
         s.setSummary(comicInfo != null ? comicInfo.summary() : null);
         s.setAgeRating(mapAgeRating(comicInfo != null ? comicInfo.ageRating() : null));
         s.setCoverPath(coverRelativePath);
-        return seriesRepository.save(s);
+        SeriesEntity saved = seriesRepository.save(s);
+        if (comicInfo != null && (Boolean.TRUE.equals(comicInfo.rightToLeft()) || Boolean.TRUE.equals(comicInfo.manga()))) {
+            readerSettingRepository.findByScopeTypeAndScopeIdAndUserIdAndDeviceKey("SERIES", saved.getId(), 0L, "DEFAULT")
+                    .orElseGet(() -> {
+                        ReaderSettingEntity setting = new ReaderSettingEntity();
+                        setting.setScopeType("SERIES");
+                        setting.setScopeId(saved.getId());
+                        setting.setUserId(0L);
+                        setting.setDeviceKey("DEFAULT");
+                        setting.setReadDirection("RTL");
+                        return readerSettingRepository.save(setting);
+                    });
+        }
+        return saved;
     }
 
     private static String resolveSeriesTitle(
