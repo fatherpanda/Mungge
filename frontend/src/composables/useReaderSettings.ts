@@ -34,7 +34,8 @@ export interface UseReaderSettingsOptions {
   chapterId: Ref<number | null>
   initialSettings?: Partial<ResolvedReaderSettings>
   initialSources?: Partial<ReaderSettingSources>
-  onSaved?: (key: ReaderSettingKey, scope: ReaderScopeType) => void
+  isAdmin?: Ref<boolean>
+  onSaved?: (key: ReaderSettingKey, scope: ReaderScopeType, isPublic: boolean) => void
   onError?: (message: string) => void
 }
 
@@ -55,9 +56,14 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   })
   const loading = ref(false)
   const saving = ref(false)
+  const saveAsPublic = ref(false)
   const lastError = ref<string | null>(null)
   let loadRequestSeq = 0
   const deviceKey = ref<ReaderDeviceKey>('DEFAULT')
+
+  function setSaveAsPublic(value: boolean): void {
+    saveAsPublic.value = Boolean(options.isAdmin?.value) && value
+  }
   const profileStorageKey = 'manhwa-cloud-reader-device'
   try {
     const saved = localStorage.getItem(profileStorageKey)
@@ -153,9 +159,12 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     key: K,
     value: ResolvedReaderSettings[K],
     scopeOverride?: ReaderScopeType,
+    isPublicOverride?: boolean,
   ): Promise<void> {
     const targetScope = scopeOverride ?? getDefaultSaveScope(key)
     const scopeId = resolveScopeId(targetScope)
+    const device = settingDevice(key)
+    const isPublic = Boolean(options.isAdmin?.value) && !device && (isPublicOverride ?? saveAsPublic.value)
 
     const prevValue = settings.value[key]
     const prevSource = sources.value[key]
@@ -175,9 +184,10 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         scopeType: targetScope,
         scopeId,
         [key]: value,
-        ...(settingDevice(key) ? { deviceKey: settingDevice(key) } : {}),
+        ...(isPublic ? { isPublic: true } : {}),
+        ...(device ? { deviceKey: device } : {}),
       })
-      options.onSaved?.(key, targetScope)
+      options.onSaved?.(key, targetScope, isPublic)
     } catch {
       // 저장 실패 시 롤백
       settings.value = { ...settings.value, [key]: prevValue }
@@ -189,7 +199,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     }
   }
 
-  async function resetField(key: ReaderSettingKey): Promise<void> {
+  async function resetField(key: ReaderSettingKey, isPublicOverride?: boolean): Promise<void> {
     const currentScope = sources.value[key]
     if (currentScope === 'LIBRARY') {
       return
@@ -200,6 +210,9 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
       return
     }
 
+    const device = settingDevice(key)
+    const isPublic = Boolean(options.isAdmin?.value) && !device && (isPublicOverride ?? saveAsPublic.value)
+
     saving.value = true
     lastError.value = null
     try {
@@ -207,7 +220,8 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
         scopeType: currentScope,
         scopeId,
         [key]: null,
-        ...(settingDevice(key) ? { deviceKey: settingDevice(key) } : {}),
+        ...(isPublic ? { isPublic: true } : {}),
+        ...(device ? { deviceKey: device } : {}),
       })
       if (options.chapterId.value !== null) {
         await loadResolvedSettings(options.chapterId.value)
@@ -225,6 +239,8 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     sources,
     loading,
     saving,
+    saveAsPublic,
+    setSaveAsPublic,
     lastError,
     isWebtoonMode,
     settingSummaryBadge,

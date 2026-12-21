@@ -4,8 +4,16 @@ import type { PageEffect, PageFitMode, ReadDirection } from '@/types/models'
 export const PAGED_PAN_DRAG_THRESHOLD = 6
 export const PAGED_EDGE_TURN_THRESHOLD = 72
 export const PAGED_EDGE_PULL_MAX = 140
+export const PAGED_ZOOM_MIN = 1
+export const PAGED_ZOOM_MAX = 3
+export const PAGED_ZOOM_ACTIVE_THRESHOLD = 1.05
 const EDGE_EPSILON = 1
 const PULL_SNAP_DURATION_MS = 220
+const WHEEL_ZOOM_SENSITIVITY = 0.002
+const WHEEL_ZOOM_MAX_DELTA = 300
+const WHEEL_ZOOM_SNAP_EPSILON = 1.02
+const WHEEL_LINE_HEIGHT_PX = 16
+const WHEEL_PAGE_HEIGHT_PX = 400
 
 export type PagedEdgeTurnSide = 'left' | 'right'
 export type PagedScrollAlign = 'left' | 'right'
@@ -17,6 +25,8 @@ export interface UsePagedStagePanOptions {
   fitMode: Ref<PageFitMode>
   readDirection: Ref<ReadDirection>
   zoomScale: Ref<number>
+  panX?: Ref<number>
+  panY?: Ref<number>
   onUserScroll?: () => void
   onEdgeTurn?: (side: PagedEdgeTurnSide) => void
 }
@@ -24,10 +34,13 @@ export interface UsePagedStagePanOptions {
 interface ActivePointerDrag {
   id: number
   pointerType: string
+  mode: 'scroll' | 'zoom'
   startX: number
   startY: number
   scrollLeft: number
   scrollTop: number
+  startPanX: number
+  startPanY: number
   captureTarget: Element | null
 }
 
@@ -45,12 +58,35 @@ export function canPanViewport(el: HTMLElement | null, fitMode: PageFitMode): bo
   return false
 }
 
+/**
+ * Ctrl/Cmd + 마우스 휠(또는 트랙패드 핀치) 입력을 부드러운 줌 배율(1.0x~3.0x)로 변환합니다.
+ */
+export function computeWheelZoomScale(
+  currentScale: number,
+  deltaY: number,
+  deltaMode = 0,
+): number {
+  const clampedCurrent = Math.min(PAGED_ZOOM_MAX, Math.max(PAGED_ZOOM_MIN, currentScale))
+  if (!Number.isFinite(deltaY) || deltaY === 0) return clampedCurrent
+
+  const unitMultiplier =
+    deltaMode === 1 ? WHEEL_LINE_HEIGHT_PX : deltaMode === 2 ? WHEEL_PAGE_HEIGHT_PX : 1
+  const normalizedDelta = Math.max(
+    -WHEEL_ZOOM_MAX_DELTA,
+    Math.min(WHEEL_ZOOM_MAX_DELTA, deltaY * unitMultiplier),
+  )
+  const rawNext = clampedCurrent * Math.exp(-normalizedDelta * WHEEL_ZOOM_SENSITIVITY)
+  const clampedNext = Math.min(PAGED_ZOOM_MAX, Math.max(PAGED_ZOOM_MIN, rawNext))
+  if (clampedNext <= WHEEL_ZOOM_SNAP_EPSILON) return PAGED_ZOOM_MIN
+  return Math.round(clampedNext * 1000) / 1000
+}
+
 export function canWheelPanViewport(
   el: HTMLElement | null,
   fitMode: PageFitMode,
-  event: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'shiftKey' | 'ctrlKey'>,
+  event: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'shiftKey' | 'ctrlKey'> & { metaKey?: boolean },
 ): boolean {
-  if (!el || event.ctrlKey || !canPanViewport(el, fitMode)) return false
+  if (!el || event.ctrlKey || event.metaKey || !canPanViewport(el, fitMode)) return false
 
   const horizontal = fitMode === 'height'
   const shiftToHorizontal = event.shiftKey && event.deltaX === 0
@@ -250,18 +286,53 @@ export function usePagedStagePan(options: UsePagedStagePanOptions) {
   }
 
   function syncScrollable(): boolean {
+    const zoomedPan =
+      options.zoomScale.value > PAGED_ZOOM_ACTIVE_THRESHOLD &&
+      Boolean(options.panX && options.panY)
     const scrollable =
-      options.zoomScale.value <= 1.05 &&
-      canPanViewport(options.viewport.value, options.fitMode.value)
+      zoomedPan ||
+      (options.zoomScale.value <= PAGED_ZOOM_ACTIVE_THRESHOLD &&
+        canPanViewport(options.viewport.value, options.fitMode.value))
     isScrollable.value = scrollable
     return scrollable
   }
 
   function handlePointerDown(event: PointerEvent): void {
+    const isZoomed = options.zoomScale.value > PAGED_ZOOM_ACTIVE_THRESHOLD
+    if (isZoomed) {
+      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
+      if (!event.isPrimary || event.button !== 0) return
+      if (!options.panX || !options.panY) return
+      const el = options.viewport.value
+      if (!el) return
+
+      isScrollable.value = true
+      suppressClick = false
+      clearEdgePull()
+      const targetButton =
+        typeof Element !== 'undefined' && event.target instanceof Element
+          ? event.target.closest('button')
+          : null
+      const captureTarget = targetButton ?? el
+      pointerDrag = {
+        id: event.pointerId,
+        pointerType: event.pointerType,
+        mode: 'zoom',
+        startX: event.clientX,
+        startY: event.clientY,
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        startPanX: options.panX.value,
+        startPanY: options.panY.value,
+        captureTarget,
+      }
+      captureTarget.setPointerCapture?.(event.pointerId)
+      return
+    }
+
     const isHeightTouch = event.pointerType === 'touch' && options.fitMode.value === 'height'
     if (!isHeightTouch && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
     if (!event.isPrimary || event.button !== 0) return
-    if (options.zoomScale.value > 1.05) return
 
     const el = options.viewport.value
     const canPan = canPanViewport(el, options.fitMode.value)
@@ -282,10 +353,13 @@ export function usePagedStagePan(options: UsePagedStagePanOptions) {
     pointerDrag = {
       id: event.pointerId,
       pointerType: event.pointerType,
+      mode: 'scroll',
       startX: event.clientX,
       startY: event.clientY,
       scrollLeft: el.scrollLeft,
       scrollTop: el.scrollTop,
+      startPanX: 0,
+      startPanY: 0,
       captureTarget,
     }
     captureTarget.setPointerCapture?.(event.pointerId)
@@ -298,9 +372,22 @@ export function usePagedStagePan(options: UsePagedStagePanOptions) {
     const dx = event.clientX - pointerDrag.startX
     const dy = event.clientY - pointerDrag.startY
     if (!isDragging.value && Math.hypot(dx, dy) < PAGED_PAN_DRAG_THRESHOLD) return
-    if (!isDragging.value && pointerDrag.pointerType === 'touch' && Math.abs(dx) <= Math.abs(dy) * 1.2) return
+    if (
+      !isDragging.value &&
+      pointerDrag.mode === 'scroll' &&
+      pointerDrag.pointerType === 'touch' &&
+      Math.abs(dx) <= Math.abs(dy) * 1.2
+    ) return
 
     isDragging.value = true
+    if (pointerDrag.mode === 'zoom') {
+      if (options.panX && options.panY) {
+        options.panX.value = pointerDrag.startPanX + dx
+        options.panY.value = pointerDrag.startPanY + dy
+      }
+      return
+    }
+
     options.onUserScroll?.()
 
     if (options.fitMode.value === 'height') {
@@ -330,9 +417,10 @@ export function usePagedStagePan(options: UsePagedStagePanOptions) {
     let turned = false
     if (
       wasDragging &&
+      activeDrag.mode === 'scroll' &&
       event.type === 'pointerup' &&
       options.fitMode.value === 'height' &&
-      options.zoomScale.value <= 1.05 &&
+      options.zoomScale.value <= PAGED_ZOOM_ACTIVE_THRESHOLD &&
       options.onEdgeTurn
     ) {
       const el = options.viewport.value
