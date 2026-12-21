@@ -13,6 +13,8 @@ import type {
 
 export type LibrarySortKey = 'recent' | 'title' | 'progress'
 
+export const DEFAULT_SERIES_PAGE_SIZE = 100
+
 const HANGUL_INITIALS = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
 const TITLE_INDEX_ORDER = `#${HANGUL_INITIALS}ABCDEFGHIJKLMNOPQRSTUVWXYZ`
 const titleCollator = new Intl.Collator('ko')
@@ -33,6 +35,11 @@ export const useLibraryStore = defineStore('library', () => {
   })
   const libraries = ref<Library[]>([])
   const seriesList = ref<Series[]>([])
+  const seriesTotalCount = ref(0)
+  const seriesPage = ref(0)
+  const seriesPageSize = ref(DEFAULT_SERIES_PAGE_SIZE)
+  const seriesHasMore = ref(false)
+  const seriesLoadingMore = ref(false)
   const smartFilters = ref<SmartFilterItem[]>([])
   const activeLibraryId = ref<number | null>(null)
   const searchQuery = ref('')
@@ -136,29 +143,39 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
+  function buildSeriesQueryParams(page: number): libraryApi.SeriesQueryParams {
+    return {
+      libraryId: activeLibraryId.value ?? undefined,
+      query: searchQuery.value.trim() || undefined,
+      ...(creatorQuery.value.trim() ? { creator: creatorQuery.value.trim() } : {}),
+      cacheOnly: cacheOnly.value || undefined,
+      readStatus: readStatus.value !== 'ALL' ? readStatus.value : undefined,
+      sort: sortBy.value,
+      page,
+      size: seriesPageSize.value,
+    }
+  }
+
   async function fetchSeries(): Promise<Series[]> {
     seriesAbortController?.abort()
     const controller = new AbortController()
     const epoch = resetEpoch
     seriesAbortController = controller
     seriesLoading.value = true
+    seriesLoadingMore.value = false
     try {
-      const data = await libraryApi.getSeriesList(
-        {
-          libraryId: activeLibraryId.value ?? undefined,
-          query: searchQuery.value.trim() || undefined,
-          ...(creatorQuery.value.trim() ? { creator: creatorQuery.value.trim() } : {}),
-          cacheOnly: cacheOnly.value || undefined,
-          readStatus: readStatus.value !== 'ALL' ? readStatus.value : undefined,
-          sort: sortBy.value,
-        },
+      const result = await libraryApi.getSeriesPage(
+        buildSeriesQueryParams(0),
         { signal: controller.signal },
       )
       if (epoch !== resetEpoch || seriesAbortController !== controller || controller.signal.aborted) {
         return seriesList.value
       }
-      seriesList.value = data
-      return data
+      seriesList.value = result.items
+      seriesTotalCount.value = result.totalCount
+      seriesPage.value = result.page
+      seriesHasMore.value = result.hasMore
+      return result.items
     } catch (err) {
       if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
         return seriesList.value
@@ -168,6 +185,43 @@ export const useLibraryStore = defineStore('library', () => {
       if (seriesAbortController === controller) {
         seriesAbortController = null
         seriesLoading.value = false
+      }
+    }
+  }
+
+  async function fetchMoreSeries(): Promise<Series[]> {
+    if (seriesLoading.value || seriesLoadingMore.value || !seriesHasMore.value) {
+      return seriesList.value
+    }
+    const nextPage = seriesPage.value + 1
+    const controller = new AbortController()
+    const epoch = resetEpoch
+    seriesAbortController = controller
+    seriesLoadingMore.value = true
+    try {
+      const result = await libraryApi.getSeriesPage(
+        buildSeriesQueryParams(nextPage),
+        { signal: controller.signal },
+      )
+      if (epoch !== resetEpoch || seriesAbortController !== controller || controller.signal.aborted) {
+        return seriesList.value
+      }
+      const existingIds = new Set(seriesList.value.map((item) => item.id))
+      const appended = result.items.filter((item) => !existingIds.has(item.id))
+      seriesList.value = [...seriesList.value, ...appended]
+      seriesTotalCount.value = result.totalCount
+      seriesPage.value = result.page
+      seriesHasMore.value = result.hasMore
+      return seriesList.value
+    } catch (err) {
+      if (epoch !== resetEpoch || isRequestCanceled(err) || controller.signal.aborted) {
+        return seriesList.value
+      }
+      throw err
+    } finally {
+      if (seriesAbortController === controller) {
+        seriesAbortController = null
+        seriesLoadingMore.value = false
       }
     }
   }
@@ -250,6 +304,10 @@ export const useLibraryStore = defineStore('library', () => {
     }
     libraries.value = []
     seriesList.value = []
+    seriesTotalCount.value = 0
+    seriesPage.value = 0
+    seriesHasMore.value = false
+    seriesLoadingMore.value = false
     smartFilters.value = []
     dashboardLoading.value = false
     librariesLoading.value = false
@@ -261,6 +319,11 @@ export const useLibraryStore = defineStore('library', () => {
     dashboard,
     libraries,
     seriesList,
+    seriesTotalCount,
+    seriesPage,
+    seriesPageSize,
+    seriesHasMore,
+    seriesLoadingMore,
     smartFilters,
     activeLibraryId,
     activeLibrary,
@@ -277,6 +340,7 @@ export const useLibraryStore = defineStore('library', () => {
     fetchDashboard,
     fetchLibraries,
     fetchSeries,
+    fetchMoreSeries,
     fetchSmartFilters,
     createLibrary,
     updateLibrary,

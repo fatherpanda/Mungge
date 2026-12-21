@@ -3,7 +3,7 @@ import { t } from '@/i18n'
 import { AGE_RATING_OPTIONS, formatAccessRating } from '@/utils/formatters'
 import { reactive, ref, useId, watch } from 'vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
-import type { SeriesUpdatePayload } from '@/api/library'
+import { getCoverImageUrl, type SeriesUpdatePayload } from '@/api/library'
 import type { AgeRating, PublicationStatus, Series } from '@/types/models'
 
 const props = withDefaults(
@@ -11,18 +11,24 @@ const props = withDefaults(
     open: boolean
     series: Series | null
     saving?: boolean
+    uploadingCover?: boolean
+    coverError?: string | null
   }>(),
   {
     saving: false,
+    uploadingCover: false,
+    coverError: null,
   },
 )
 
 const emit = defineEmits<{
   close: []
   save: [payload: SeriesUpdatePayload]
+  uploadCover: [file: File]
 }>()
 
 const dialogRef = ref<HTMLElement | null>(null)
+const coverInputRef = ref<HTMLInputElement | null>(null)
 const titleId = useId()
 
 const form = reactive<{
@@ -80,8 +86,24 @@ watch(
 )
 
 function handleClose(): void {
-  if (props.saving) return
+  if (props.saving || props.uploadingCover) return
   emit('close')
+}
+
+function triggerCoverFilePicker(): void {
+  if (props.uploadingCover) return
+  coverInputRef.value?.click()
+}
+
+function handleCoverFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement | null
+  const file = input?.files?.[0]
+  if (file) {
+    emit('uploadCover', file)
+  }
+  if (input) {
+    input.value = ''
+  }
 }
 
 useModalFocusTrap({
@@ -169,12 +191,80 @@ function handleSubmit(): void {
             </label>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="flex items-center gap-3 p-2.5 rounded-[var(--radius-sm)] border border-[var(--card-border)] bg-[var(--background)]">
+            <div class="w-12 h-[72px] shrink-0 rounded-[var(--radius-sm)] overflow-hidden bg-[var(--bg-subtle)] border border-[var(--card-border)] flex items-center justify-center text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+              <img
+                v-if="getCoverImageUrl(series.coverPath, series.updatedAt)"
+                :src="getCoverImageUrl(series.coverPath, series.updatedAt)!"
+                :alt="series.title"
+                class="w-full h-full object-cover"
+              />
+              <span v-else>{{ t('common.cover') }}</span>
+            </div>
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="text-[var(--muted-foreground)]">{{ t('seriesMetadata.seriesCoverImage') }}</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  ref="coverInputRef"
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  @change="handleCoverFileChange"
+                />
+                <button
+                  type="button"
+                  :disabled="uploadingCover || saving"
+                  class="px-3 py-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] font-medium disabled:opacity-50"
+                  @click="triggerCoverFilePicker"
+                >
+                  {{ uploadingCover ? t('seriesMetadata.uploadingCover') : t('seriesMetadata.uploadCover') }}
+                </button>
+                <span class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+                  {{ t('seriesMetadata.coverUploadHint') }}
+                </span>
+              </div>
+              <p v-if="coverError" class="text-[var(--text-2xs)] text-[var(--danger-foreground)]">
+                {{ coverError }}
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="series-edit-sort-title" class="block text-[var(--muted-foreground)]">{{ t('seriesMetadata.sortTitle') }}</label>
+              <input
+                id="series-edit-sort-title"
+                v-model="form.sortTitle"
+                type="text"
+                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
+              />
+            </div>
+            <div class="space-y-1">
+              <label for="series-edit-localized-title" class="block text-[var(--muted-foreground)]">{{ t('seriesMetadata.localizedTitle') }}</label>
+              <input
+                id="series-edit-localized-title"
+                v-model="form.localizedTitle"
+                type="text"
+                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="space-y-1">
               <label for="series-edit-author" class="block text-[var(--muted-foreground)]">{{ t('common.author') }}</label>
               <input
                 id="series-edit-author"
                 v-model="form.author"
+                type="text"
+                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
+              />
+            </div>
+            <div class="space-y-1">
+              <label for="series-edit-artist" class="block text-[var(--muted-foreground)]">{{ t('seriesMetadata.artist') }}</label>
+              <input
+                id="series-edit-artist"
+                v-model="form.artist"
                 type="text"
                 class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
               />
