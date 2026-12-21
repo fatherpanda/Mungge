@@ -3,6 +3,7 @@ import type {
   BackupItem,
   CacheStatusResponse,
   DirectoryBrowseResponse,
+  DuplicatesResponse,
   GDriveConfigResponse,
   GDriveConfigSavePayload,
   GDriveFolder,
@@ -86,6 +87,16 @@ export async function getIngestJobs(params?: IngestJobsQueryParams): Promise<Ing
         }
       : undefined,
   })
+  return data
+}
+
+export async function retryIngestJob(jobId: number): Promise<Record<string, unknown>> {
+  const { data } = await apiClient.post<Record<string, unknown>>(`/admin/ingest/jobs/${jobId}/retry`)
+  return data
+}
+
+export async function getDuplicates(): Promise<DuplicatesResponse> {
+  const { data } = await apiClient.get<DuplicatesResponse>('/admin/duplicates')
   return data
 }
 

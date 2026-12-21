@@ -45,6 +45,16 @@ export interface SeriesQueryParams {
   tags?: string[]
   readStatus?: ReadStatusFilter
   smartFilterId?: number
+  page?: number
+  size?: number
+}
+
+export interface PagedSeriesResponse {
+  items: Series[]
+  totalCount: number
+  page: number
+  pageSize: number
+  hasMore: boolean
 }
 
 export interface RequestOptions {
@@ -99,29 +109,53 @@ export async function previewSourceCleanup(libraryId: number | null, watchPaths:
   return data
 }
 
+function serializeSeriesQueryParams(params?: SeriesQueryParams) {
+  if (!params) return undefined
+  return {
+    libraryId: params.libraryId,
+    query: params.query || undefined,
+    creator: params.creator || undefined,
+    cacheOnly: params.cacheOnly || undefined,
+    sort: params.sort,
+    statuses: params.statuses?.length ? params.statuses.join(',') : undefined,
+    ageRatings: params.ageRatings?.length ? params.ageRatings.join(',') : undefined,
+    tags: params.tags?.length ? params.tags.join(',') : undefined,
+    readStatus: params.readStatus && params.readStatus !== 'ALL' ? params.readStatus : undefined,
+    smartFilterId: params.smartFilterId,
+    page: params.page,
+    size: params.size,
+  }
+}
+
+function parseHeaderNumber(value: unknown, fallback: number): number {
+  const num = Number(value)
+  return Number.isFinite(num) && num >= 0 ? num : fallback
+}
+
+export async function getSeriesPage(
+  params?: SeriesQueryParams,
+  options?: RequestOptions,
+): Promise<PagedSeriesResponse> {
+  const response = await apiClient.get<Series[]>('/series', {
+    params: serializeSeriesQueryParams(params),
+    signal: options?.signal,
+  })
+  const items = response.data
+  const headers = response.headers ?? {}
+  const totalCount = parseHeaderNumber(headers['x-total-count'], items.length)
+  const page = parseHeaderNumber(headers['x-page'], params?.page ?? 0)
+  const pageSize = parseHeaderNumber(headers['x-page-size'], params?.size ?? items.length)
+  const rawHasMore = headers['x-has-more']
+  const hasMore = rawHasMore !== undefined ? String(rawHasMore).toLowerCase() === 'true' : false
+  return { items, totalCount, page, pageSize, hasMore }
+}
+
 export async function getSeriesList(
   params?: SeriesQueryParams,
   options?: RequestOptions,
 ): Promise<Series[]> {
-  const serializedParams = params
-    ? {
-        libraryId: params.libraryId,
-        query: params.query || undefined,
-        creator: params.creator || undefined,
-        cacheOnly: params.cacheOnly || undefined,
-        sort: params.sort,
-        statuses: params.statuses?.length ? params.statuses.join(',') : undefined,
-        ageRatings: params.ageRatings?.length ? params.ageRatings.join(',') : undefined,
-        tags: params.tags?.length ? params.tags.join(',') : undefined,
-        readStatus: params.readStatus && params.readStatus !== 'ALL' ? params.readStatus : undefined,
-        smartFilterId: params.smartFilterId,
-      }
-    : undefined
-  const { data } = await apiClient.get<Series[]>('/series', {
-    params: serializedParams,
-    signal: options?.signal,
-  })
-  return data
+  const { items } = await getSeriesPage(params, options)
+  return items
 }
 
 export async function getSeriesDetail(
@@ -226,6 +260,15 @@ export async function updateSeries(id: number, payload: SeriesUpdatePayload): Pr
   return data
 }
 
+export async function uploadSeriesCover(seriesId: number, file: File): Promise<Series> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const { data } = await apiClient.post<Series>(`/series/${seriesId}/cover`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data
+}
+
 export interface SeriesBulkUpdatePayload {
   seriesIds: number[]
   author?: string
@@ -326,6 +369,14 @@ export async function getCollections(): Promise<CollectionItem[]> {
 
 export async function createCollection(name: string, description?: string): Promise<CollectionItem> {
   const { data } = await apiClient.post<CollectionItem>('/collections', { name, description })
+  return data
+}
+
+export async function updateCollection(
+  id: number,
+  payload: { name: string; description?: string },
+): Promise<CollectionItem> {
+  const { data } = await apiClient.put<CollectionItem>(`/collections/${id}`, payload)
   return data
 }
 

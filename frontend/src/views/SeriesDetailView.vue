@@ -35,6 +35,7 @@ import {
   removeWantToRead,
   setChapterPin,
   updateSeries,
+  uploadSeriesCover,
   type CollectionItem,
   type ReadingListSummary,
   type SeriesUpdatePayload,
@@ -42,7 +43,7 @@ import {
 import { deleteReaderSettings, saveReaderSettings } from '@/api/reader'
 import { useChapterDownloadPolling } from '@/composables/useChapterDownloadPolling'
 import { useAuthStore } from '@/stores/auth'
-import { isRequestCanceled } from '@/utils/error'
+import { extractApiErrorMessage, isRequestCanceled } from '@/utils/error'
 import type { Chapter, PublicationStatus, ResolvedReaderSettings, Series, Volume } from '@/types/models'
 
 const DETAIL_VIEW_KEY = 'manhwa-cloud-detail-view'
@@ -78,6 +79,8 @@ const busyChapterId = ref<number | null>(null)
 const busyVolumeId = ref<number | null>(null)
 const showEditModal = ref(false)
 const savingMetadata = ref(false)
+const uploadingCover = ref(false)
+const coverUploadError = ref<string | null>(null)
 const deleteTarget = ref<{ type: 'series' } | { type: 'chapter'; chapter: Chapter } | null>(null)
 const deleteRemoteFiles = ref(false)
 const deletingItem = ref(false)
@@ -478,7 +481,29 @@ async function loadDetail(silent = false): Promise<void> {
 
 function openEditModal(): void {
   if (!series.value) return
+  coverUploadError.value = null
   showEditModal.value = true
+}
+
+async function handleUploadSeriesCover(file: File): Promise<void> {
+  if (!series.value || uploadingCover.value) return
+  uploadingCover.value = true
+  coverUploadError.value = null
+  errorMessage.value = null
+  try {
+    const updated = await uploadSeriesCover(series.value.id, file)
+    series.value = {
+      ...series.value,
+      ...updated,
+      coverLocked: updated.coverLocked ?? true,
+      updatedAt: updated.updatedAt ?? new Date().toISOString(),
+    }
+    noticeMessage.value = t('seriesMetadata.coverUploaded')
+  } catch (err) {
+    coverUploadError.value = extractApiErrorMessage(err, t('seriesMetadata.couldNotUploadCover'))
+  } finally {
+    uploadingCover.value = false
+  }
 }
 
 async function handleSaveMetadata(payload: SeriesUpdatePayload): Promise<void> {
@@ -1166,6 +1191,16 @@ onUnmounted(() => {
                   >
                     <AppIcon name="list-plus" :size="13" />
                   </button>
+                  <button
+                    v-if="authStore.isAdmin"
+                    type="button"
+                    :title="t('series.deleteChapter')"
+                    :aria-label="t('series.deleteChapter')"
+                    class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
+                    @click.stop="handleDeleteChapter(chapter)"
+                  >
+                    <AppIcon name="trash" :size="13" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1341,6 +1376,16 @@ onUnmounted(() => {
                         @click.stop="openReadingListModal({ type: 'chapter', chapter })"
                       >
                         <AppIcon name="list-plus" :size="13" />
+                      </button>
+                      <button
+                        v-if="authStore.isAdmin"
+                        type="button"
+                        :title="t('series.deleteChapter')"
+                        :aria-label="t('series.deleteChapter')"
+                        class="w-9 h-9 sm:w-6 sm:h-6 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
+                        @click.stop="handleDeleteChapter(chapter)"
+                      >
+                        <AppIcon name="trash" :size="13" />
                       </button>
                     </div>
                   </div>
@@ -1519,8 +1564,11 @@ onUnmounted(() => {
       :open="showEditModal"
       :series="series"
       :saving="savingMetadata"
+      :uploading-cover="uploadingCover"
+      :cover-error="coverUploadError"
       @close="showEditModal = false"
       @save="handleSaveMetadata"
+      @upload-cover="handleUploadSeriesCover"
     />
 
     <!-- Collection Modal -->

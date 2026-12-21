@@ -166,6 +166,27 @@ export interface IngestJob {
   updatedAt: string
 }
 
+export interface DuplicateChapterEntry {
+  id: number
+  libraryId: number
+  libraryName: string
+  seriesId: number
+  seriesTitle: string
+  title: string
+  filename: string
+  storageType: StorageType
+}
+
+export interface DuplicateFileGroup {
+  checksum: string
+  count: number
+  chapters: DuplicateChapterEntry[]
+}
+
+export interface DuplicatesResponse {
+  groups: DuplicateFileGroup[]
+}
+
 export interface AuthStatusResponse {
   setupRequired: boolean
   authenticated: boolean

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 import { isAxiosError } from 'axios'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SeriesCard from '@/components/SeriesCard.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -10,6 +10,7 @@ import ReadingListsTab from '@/components/collections/ReadingListsTab.vue'
 import SmartFiltersTab from '@/components/collections/SmartFiltersTab.vue'
 import WantToReadTab from '@/components/collections/WantToReadTab.vue'
 import BookmarksTab from '@/components/collections/BookmarksTab.vue'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import {
   createCollection,
   deleteBookmark,
@@ -21,6 +22,7 @@ import {
   getCoverImageUrl,
   getReadingLists,
   getWantToReadList,
+  updateCollection,
   type CollectionItem,
   type PageBookmark,
 } from '@/api/library'
@@ -69,6 +71,62 @@ const errorFeedback = ref<string | null>(null)
 
 const pendingConfirm = ref<PendingConfirm | null>(null)
 const confirming = ref(false)
+
+const editingCollection = ref<CollectionItem | null>(null)
+const editCollectionName = ref('')
+const editCollectionDesc = ref('')
+const savingCollectionEdit = ref(false)
+const editCollectionError = ref<string | null>(null)
+const editCollectionDialogRef = ref<HTMLElement | null>(null)
+const editCollectionTitleId = useId()
+
+function openEditCollectionModal(col: CollectionItem): void {
+  editingCollection.value = col
+  editCollectionName.value = col.name
+  editCollectionDesc.value = col.description ?? ''
+  editCollectionError.value = null
+}
+
+function closeEditCollectionModal(): void {
+  if (savingCollectionEdit.value) return
+  editingCollection.value = null
+  editCollectionError.value = null
+}
+
+useModalFocusTrap({
+  containerRef: editCollectionDialogRef,
+  isOpen: () => editingCollection.value !== null,
+  onEscape: closeEditCollectionModal,
+})
+
+async function handleUpdateCollection(): Promise<void> {
+  const target = editingCollection.value
+  const name = editCollectionName.value.trim()
+  if (!target || !name || savingCollectionEdit.value) return
+  savingCollectionEdit.value = true
+  editCollectionError.value = null
+  clearNotices()
+  try {
+    const description = editCollectionDesc.value.trim()
+    const updated = await updateCollection(target.id, {
+      name,
+      description: description || undefined,
+    })
+    collections.value = collections.value.map((c) =>
+      c.id === target.id ? { ...c, ...updated, series: updated.series ?? c.series } : c,
+    )
+    editingCollection.value = null
+    feedback.value = t('collections.collectionWasUpdated', { name: updated.name ?? name })
+  } catch (err) {
+    if (isAxiosError(err) && err.response?.status === 409) {
+      editCollectionError.value = t('collections.aCollectionWithThatNameAlreadyExists')
+    } else {
+      editCollectionError.value = extractApiErrorMessage(err, t('collections.couldNotUpdateTheCollection'))
+    }
+  } finally {
+    savingCollectionEdit.value = false
+  }
+}
 
 const smartFilters = computed(() => libraryStore.smartFilters)
 
@@ -370,22 +428,38 @@ onMounted(() => {
         :key="col.id"
         class="p-4 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3"
       >
-        <div class="flex items-center justify-between gap-2">
-          <div class="font-semibold text-[var(--text-sm)]">
-            {{ col.name }}
-            <span class="ml-1.5 text-[var(--text-2xs)] font-normal text-[var(--muted-foreground)] tabular-nums">
-              {{ t('collections.seriesCount', { seriesCount: col.seriesCount }, col.seriesCount) }}
-            </span>
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold text-[var(--text-sm)]">
+              {{ col.name }}
+              <span class="ml-1.5 text-[var(--text-2xs)] font-normal text-[var(--muted-foreground)] tabular-nums">
+                {{ t('collections.seriesCount', { seriesCount: col.seriesCount }, col.seriesCount) }}
+              </span>
+            </div>
+            <p v-if="col.description" class="text-[var(--text-2xs)] text-[var(--muted-foreground)] mt-0.5 break-words">
+              {{ col.description }}
+            </p>
           </div>
-          <button
-            type="button"
-            class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
-            :title="t('collections.deleteCollection')"
-            :aria-label="t('collections.deleteCollection')"
-            @click="requestDeleteCollection(col)"
-          >
-            <AppIcon name="trash" :size="14" />
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center"
+              :title="t('collections.editCollection')"
+              :aria-label="t('collections.editCollection')"
+              @click="openEditCollectionModal(col)"
+            >
+              <AppIcon name="edit" :size="14" />
+            </button>
+            <button
+              type="button"
+              class="w-9 h-9 sm:w-7 sm:h-7 rounded-[var(--radius-sm)] border border-[var(--danger-border)] text-[var(--danger-foreground)] hover:bg-[var(--danger-subtle)] inline-flex items-center justify-center"
+              :title="t('collections.deleteCollection')"
+              :aria-label="t('collections.deleteCollection')"
+              @click="requestDeleteCollection(col)"
+            >
+              <AppIcon name="trash" :size="14" />
+            </button>
+          </div>
         </div>
 
         <div v-if="col.series.length > 0" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
@@ -458,5 +532,90 @@ onMounted(() => {
       @confirm="handleConfirmAction"
       @cancel="!confirming && (pendingConfirm = null)"
     />
+
+    <Teleport to="body">
+      <div
+        v-if="editingCollection"
+        class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 text-[var(--text-xs)]"
+      >
+        <div
+          class="absolute inset-0 bg-[var(--overlay-backdrop)]"
+          aria-hidden="true"
+          @click="closeEditCollectionModal"
+        />
+        <div
+          ref="editCollectionDialogRef"
+          role="dialog"
+          aria-modal="true"
+          :aria-labelledby="editCollectionTitleId"
+          class="relative w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4 text-[var(--foreground)]"
+        >
+          <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
+            <h3 :id="editCollectionTitleId" class="text-[var(--text-sm)] font-semibold">
+              {{ t('collections.editCollection') }}
+            </h3>
+            <button
+              type="button"
+              :disabled="savingCollectionEdit"
+              :aria-label="t('common.close')"
+              class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
+              @click="closeEditCollectionModal"
+            >
+              ✕
+            </button>
+          </div>
+
+          <form class="space-y-3" @submit.prevent="handleUpdateCollection">
+            <div class="space-y-1">
+              <label for="collection-edit-name" class="block text-[var(--muted-foreground)]">
+                {{ t('collections.collectionName') }}
+              </label>
+              <input
+                id="collection-edit-name"
+                v-model="editCollectionName"
+                type="text"
+                required
+                class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label for="collection-edit-desc" class="block text-[var(--muted-foreground)]">
+                {{ t('collections.collectionDescription') }}
+              </label>
+              <textarea
+                id="collection-edit-desc"
+                v-model="editCollectionDesc"
+                rows="3"
+                :placeholder="t('collections.descriptionOptional')"
+                class="w-full p-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
+              />
+            </div>
+
+            <p v-if="editCollectionError" class="text-[var(--text-2xs)] text-[var(--danger-foreground)]">
+              {{ editCollectionError }}
+            </p>
+
+            <div class="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
+              <button
+                type="button"
+                :disabled="savingCollectionEdit"
+                class="px-3 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] hover:bg-[var(--background)] disabled:opacity-50"
+                @click="closeEditCollectionModal"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button
+                type="submit"
+                :disabled="savingCollectionEdit || !editCollectionName.trim()"
+                class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
+              >
+                {{ savingCollectionEdit ? t('common.saving') : t('common.save') }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>

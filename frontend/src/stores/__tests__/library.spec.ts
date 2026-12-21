@@ -9,12 +9,27 @@ vi.mock('@/api/library', () => ({
   getDashboard: vi.fn(),
   getLibraries: vi.fn(),
   getSeriesList: vi.fn(),
+  getSeriesPage: vi.fn(),
   getSmartFilters: vi.fn(),
   createLibrary: vi.fn(),
   updateLibrary: vi.fn(),
   deleteLibrary: vi.fn(),
   scanLibrary: vi.fn(),
 }))
+
+function makePagedSeries(
+  items: Series[],
+  overrides: Partial<libraryApi.PagedSeriesResponse> = {},
+): libraryApi.PagedSeriesResponse {
+  return {
+    items,
+    totalCount: items.length,
+    page: 0,
+    pageSize: 100,
+    hasMore: false,
+    ...overrides,
+  }
+}
 
 function makeSeries(overrides: Partial<Series> = {}): Series {
   return {
@@ -95,7 +110,7 @@ describe('useLibraryStore', () => {
     const store = useLibraryStore()
     let resolveDashboard!: (value: DashboardResponse) => void
     let resolveLibraries!: (value: Library[]) => void
-    let resolveSeries!: (value: Series[]) => void
+    let resolveSeries!: (value: libraryApi.PagedSeriesResponse) => void
 
     vi.mocked(libraryApi.getDashboard).mockImplementation(
       () => new Promise<DashboardResponse>((resolve) => { resolveDashboard = resolve }),
@@ -103,8 +118,8 @@ describe('useLibraryStore', () => {
     vi.mocked(libraryApi.getLibraries).mockImplementation(
       () => new Promise<Library[]>((resolve) => { resolveLibraries = resolve }),
     )
-    vi.mocked(libraryApi.getSeriesList).mockImplementation(
-      () => new Promise<Series[]>((resolve) => { resolveSeries = resolve }),
+    vi.mocked(libraryApi.getSeriesPage).mockImplementation(
+      () => new Promise<libraryApi.PagedSeriesResponse>((resolve) => { resolveSeries = resolve }),
     )
 
     const pDash = store.fetchDashboard()
@@ -129,7 +144,7 @@ describe('useLibraryStore', () => {
     expect(store.seriesLoading).toBe(true)
     expect(store.loading).toBe(true)
 
-    resolveSeries([makeSeries()])
+    resolveSeries(makePagedSeries([makeSeries()]))
     await pSeries
     expect(store.seriesLoading).toBe(false)
     expect(store.loading).toBe(false)
@@ -139,16 +154,16 @@ describe('useLibraryStore', () => {
     const store = useLibraryStore()
     const signals: Array<AbortSignal | undefined> = []
     let rejectFirst!: (reason?: unknown) => void
-    let resolveSecond!: (value: Series[]) => void
+    let resolveSecond!: (value: libraryApi.PagedSeriesResponse) => void
 
-    vi.mocked(libraryApi.getSeriesList)
+    vi.mocked(libraryApi.getSeriesPage)
       .mockImplementationOnce((_params, options) => {
         signals.push(options?.signal)
-        return new Promise<Series[]>((_resolve, reject) => { rejectFirst = reject })
+        return new Promise<libraryApi.PagedSeriesResponse>((_resolve, reject) => { rejectFirst = reject })
       })
       .mockImplementationOnce((_params, options) => {
         signals.push(options?.signal)
-        return new Promise<Series[]>((resolve) => { resolveSecond = resolve })
+        return new Promise<libraryApi.PagedSeriesResponse>((resolve) => { resolveSecond = resolve })
       })
 
     const firstPromise = store.fetchSeries()
@@ -162,7 +177,7 @@ describe('useLibraryStore', () => {
     expect(store.seriesLoading).toBe(true)
 
     const expected = [makeSeries({ id: 2, title: '최신 결과', sortTitle: '최신 결과' })]
-    resolveSecond(expected)
+    resolveSecond(makePagedSeries(expected))
     await expect(secondPromise).resolves.toEqual(expected)
     expect(store.seriesList).toEqual(expected)
     expect(store.seriesLoading).toBe(false)
@@ -209,7 +224,7 @@ describe('useLibraryStore', () => {
     let resolveDashboard!: (value: DashboardResponse) => void
     let resolveLibraries!: (value: Library[]) => void
     let resolveSmartFilters!: (value: SmartFilterItem[]) => void
-    let resolveSeries!: (value: Series[]) => void
+    let resolveSeries!: (value: libraryApi.PagedSeriesResponse) => void
 
     vi.mocked(libraryApi.getDashboard).mockImplementation((options) => {
       signals.dashboard = options?.signal
@@ -223,9 +238,9 @@ describe('useLibraryStore', () => {
       signals.smartFilters = options?.signal
       return new Promise<SmartFilterItem[]>((resolve) => { resolveSmartFilters = resolve })
     })
-    vi.mocked(libraryApi.getSeriesList).mockImplementation((_params, options) => {
+    vi.mocked(libraryApi.getSeriesPage).mockImplementation((_params, options) => {
       signals.series = options?.signal
-      return new Promise<Series[]>((resolve) => { resolveSeries = resolve })
+      return new Promise<libraryApi.PagedSeriesResponse>((resolve) => { resolveSeries = resolve })
     })
 
     const pDash = store.fetchDashboard()
@@ -254,7 +269,7 @@ describe('useLibraryStore', () => {
     })
     resolveLibraries([makeLibrary({ id: 101, name: '이전 계정 라이브러리' })])
     resolveSmartFilters([makeSmartFilter({ id: 101, name: '이전 계정 필터' })])
-    resolveSeries([makeSeries({ id: 101, title: '이전 계정 작품' })])
+    resolveSeries(makePagedSeries([makeSeries({ id: 101, title: '이전 계정 작품' })]))
 
     await Promise.all([pDash, pLibs, pFilters, pSeries])
 
@@ -266,5 +281,45 @@ describe('useLibraryStore', () => {
     expect(store.librariesLoading).toBe(false)
     expect(store.seriesLoading).toBe(false)
     expect(store.loading).toBe(false)
+  })
+
+  it('loads paginated series and appends deduplicated next page via fetchMoreSeries', async () => {
+    const store = useLibraryStore()
+    vi.mocked(libraryApi.getSeriesPage)
+      .mockResolvedValueOnce(
+        makePagedSeries(
+          [makeSeries({ id: 1, title: '작품 1', sortTitle: '작품 1' })],
+          { totalCount: 2, page: 0, pageSize: 1, hasMore: true },
+        ),
+      )
+      .mockResolvedValueOnce(
+        makePagedSeries(
+          [
+            makeSeries({ id: 1, title: '작품 1', sortTitle: '작품 1' }),
+            makeSeries({ id: 2, title: '작품 2', sortTitle: '작품 2' }),
+          ],
+          { totalCount: 2, page: 1, pageSize: 1, hasMore: false },
+        ),
+      )
+
+    await store.fetchSeries()
+    expect(store.seriesList.map((s) => s.id)).toEqual([1])
+    expect(store.seriesTotalCount).toBe(2)
+    expect(store.seriesHasMore).toBe(true)
+
+    await store.fetchMoreSeries()
+    expect(store.seriesList.map((s) => s.id)).toEqual([1, 2])
+    expect(store.seriesPage).toBe(1)
+    expect(store.seriesHasMore).toBe(false)
+    expect(libraryApi.getSeriesPage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ page: 0, size: 100 }),
+      expect.any(Object),
+    )
+    expect(libraryApi.getSeriesPage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ page: 1, size: 100 }),
+      expect.any(Object),
+    )
   })
 })

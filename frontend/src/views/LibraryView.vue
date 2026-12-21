@@ -395,6 +395,15 @@ async function loadSeries(): Promise<void> {
   }
 }
 
+async function loadMoreSeries(): Promise<void> {
+  errorMessage.value = null
+  try {
+    await libraryStore.fetchMoreSeries()
+  } catch {
+    errorMessage.value = t('library.couldNotLoadTheLibrary')
+  }
+}
+
 watch(
   () => [
     libraryStore.activeLibraryId,
@@ -703,6 +712,23 @@ onUnmounted(() => {
       class="p-10 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] text-center text-[var(--text-xs)] text-[var(--muted-foreground)]"
     >
       {{ t('library.noTitlesMatchYourFilters') }}
+    </div>
+
+    <div
+      v-if="libraryStore.seriesHasMore"
+      class="flex flex-col items-center gap-2 pt-2"
+    >
+      <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)] tabular-nums">
+        {{ t('library.loadedProgress', { loaded: libraryStore.seriesList.length, total: libraryStore.seriesTotalCount }) }}
+      </p>
+      <button
+        type="button"
+        :disabled="libraryStore.seriesLoadingMore || libraryStore.seriesLoading"
+        class="px-5 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--text-xs)] font-medium text-[var(--foreground)] disabled:opacity-50"
+        @click="loadMoreSeries"
+      >
+        {{ libraryStore.seriesLoadingMore ? t('common.loading') : t('library.loadMore') }}
+      </button>
     </div>
 
     <!-- Selection actions -->
