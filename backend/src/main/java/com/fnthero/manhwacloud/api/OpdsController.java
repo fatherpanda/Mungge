@@ -1,10 +1,16 @@
 package com.fnthero.manhwacloud.api;
 
+import com.fnthero.manhwacloud.archive.ArchiveReaderFactory;
+import com.fnthero.manhwacloud.cache.ChapterCacheResolver;
 import com.fnthero.manhwacloud.config.AppProperties;
 import com.fnthero.manhwacloud.domain.ChapterEntity;
+import com.fnthero.manhwacloud.domain.ChapterPageEntity;
+import com.fnthero.manhwacloud.domain.ChapterPageRepository;
 import com.fnthero.manhwacloud.domain.ChapterRepository;
 import com.fnthero.manhwacloud.domain.LibraryEntity;
 import com.fnthero.manhwacloud.domain.LibraryRepository;
+import com.fnthero.manhwacloud.domain.ReadingProgressEntity;
+import com.fnthero.manhwacloud.domain.ReadingProgressRepository;
 import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.UserEntity;
@@ -16,12 +22,16 @@ import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.security.ContentAccessService.AccessContext;
 import com.fnthero.manhwacloud.security.UserPermissionService;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -40,30 +50,42 @@ public class OpdsController {
 
     private static final String NAVIGATION = "application/atom+xml;profile=opds-catalog;kind=navigation";
     private static final String ACQUISITION = "application/atom+xml;profile=opds-catalog;kind=acquisition";
-    private static final String FREE = "http://opds-spec.org/acquisition/open-access";
-    private static final String IMAGE = "http://opds-spec.org/image";
+    static final String FREE = "http://opds-spec.org/acquisition/open-access";
+    static final String IMAGE = "http://opds-spec.org/image";
+    static final String PSE_STREAM = "http://vaemendis.net/opds-pse/stream";
+    static final String PSE_NS = "http://vaemendis.net/opds-pse/ns";
     private static final int PAGE_SIZE = 100;
 
     private final LibraryRepository libraries;
     private final SeriesRepository series;
     private final ChapterRepository chapters;
+    private final ChapterPageRepository chapterPages;
+    private final ReadingProgressRepository readingProgress;
     private final UserRepository users;
     private final ContentAccessService access;
     private final UserPermissionService permissions;
     private final AppProperties properties;
     private final ChapterDownloadController downloads;
+    private final ChapterCacheResolver cacheResolver;
+    private final ArchiveReaderFactory archiveReaderFactory;
 
     public OpdsController(LibraryRepository libraries, SeriesRepository series, ChapterRepository chapters,
+            ChapterPageRepository chapterPages, ReadingProgressRepository readingProgress,
             UserRepository users, ContentAccessService access, UserPermissionService permissions,
-            AppProperties properties, ChapterDownloadController downloads) {
+            AppProperties properties, ChapterDownloadController downloads,
+            ChapterCacheResolver cacheResolver, ArchiveReaderFactory archiveReaderFactory) {
         this.libraries = libraries;
         this.series = series;
         this.chapters = chapters;
+        this.chapterPages = chapterPages;
+        this.readingProgress = readingProgress;
         this.users = users;
         this.access = access;
         this.permissions = permissions;
         this.properties = properties;
         this.downloads = downloads;
+        this.cacheResolver = cacheResolver;
+        this.archiveReaderFactory = archiveReaderFactory;
     }
 
     @GetMapping({"", "/"})
@@ -98,16 +120,61 @@ public class OpdsController {
     @GetMapping("/series/{id}")
     public ResponseEntity<String> series(@PathVariable String key, @PathVariable long id,
             @RequestParam(defaultValue = "0") int page) {
-        SeriesEntity item = accessibleSeries(context(key), id);
+        UserEntity user = resolveUser(key);
+        permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
+        SeriesEntity item = accessibleSeries(accessContext(user), id);
         String root = root(key);
-        List<String> entries = chapters.findBySeriesIdOrderByChapterNumberAsc(id).stream()
+        List<ChapterEntity> seriesChapters = chapters.findBySeriesIdOrderByChapterNumberAsc(id);
+        Map<Long, ReadingProgressEntity> progressByChapter = loadProgressMap(user.getId(), seriesChapters);
+        List<String> entries = seriesChapters.stream()
                 .map(chapter -> entry("chapter", chapter.getId(), chapter.getTitle(),
                         link(FREE, root + "/chapters/" + chapter.getId() + "/download",
                                 ChapterDownloadController.mediaType(chapter))
+                                + pseStreamLink(root, chapter, progressByChapter.get(chapter.getId()))
                                 + image(chapter.getCoverPath(), root + "/chapters/" + chapter.getId() + "/cover")))
                 .toList();
         return feed("series:" + id, item.getTitle(), root + "/series/" + id, root, ACQUISITION, entries, page);
     }
+
+    /**
+     * OPDS-PSE 1.2 page streaming endpoint.
+     *
+     * <p>Note on indexing: The OPDS-PSE 1.0/1.2 spec defines {@code {pageNumber}} templates as
+     * 0-based in some legacy clients, whereas this server stores {@code chapter_pages.page_number}
+     * and {@code reading_progress.current_page} as 1-based integers. This endpoint uses 1-based
+     * {@code pageNum} directly matching {@code chapter_pages.page_number} and rejects values
+     * {@code <= 0} with {@code 404}.
+     */
+    @GetMapping("/chapters/{id}/pages/{pageNum}")
+    public ResponseEntity<byte[]> streamPage(@PathVariable String key, @PathVariable long id,
+            @PathVariable int pageNum) {
+        UserEntity user = resolveUser(key);
+        permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
+        permissions.requirePermission(user, UserPermission.PAGE_STREAMING);
+        AccessContext ctx = accessContext(user);
+        accessibleChapter(ctx, id);
+        if (pageNum <= 0) {
+            throw notFound();
+        }
+        try {
+            PagePayload payload = cacheResolver.withCachedChapter(id, archive -> {
+                ChapterPageEntity page = chapterPages.findByChapterIdAndPageNumber(id, pageNum)
+                        .orElseThrow(OpdsController::notFound);
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                archiveReaderFactory.getReader(archive).extractEntry(archive, page.getEntryName(), output);
+                return new PagePayload(page.getEntryName(), output.toByteArray());
+            });
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .contentType(MediaType.parseMediaType(resolveImageMediaType(payload.entryName())))
+                    .contentLength(payload.bytes().length)
+                    .body(payload.bytes());
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to stream page image", e);
+        }
+    }
+
+    private record PagePayload(String entryName, byte[] bytes) {}
 
     @GetMapping("/chapters/{id}/download")
     public void download(@PathVariable String key, @PathVariable long id, HttpServletResponse response) throws IOException {
@@ -134,28 +201,68 @@ public class OpdsController {
         return accessContext(user);
     }
 
-    private UserEntity resolveUser(String key) {
-        if (!key.matches("[A-Za-z0-9_-]{32}")) {
+    UserEntity resolveUser(String key) {
+        if (key == null || !key.matches("[A-Za-z0-9_-]{32}")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key");
         }
         return users.findByApiKeyHash(AuthController.sha256Hex(key))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key"));
     }
 
-    private AccessContext accessContext(UserEntity user) {
+    AccessContext accessContext(UserEntity user) {
         return access.resolveContext(new AuthenticatedUser(
                 user.getId(), user.getUsername(), user.getRole(), user.getMaxAgeRating()));
     }
 
-    private SeriesEntity accessibleSeries(AccessContext context, long id) {
+    SeriesEntity accessibleSeries(AccessContext context, long id) {
         return series.findById(id).filter(context::canAccessSeries).orElseThrow(OpdsController::notFound);
     }
 
-    private ChapterEntity accessibleChapter(AccessContext context, long id) {
+    ChapterEntity accessibleChapter(AccessContext context, long id) {
         ChapterEntity chapter = chapters.findById(id)
                 .filter(item -> context.canAccessLibrary(item.getLibraryId())).orElseThrow(OpdsController::notFound);
         accessibleSeries(context, chapter.getSeriesId());
         return chapter;
+    }
+
+    private Map<Long, ReadingProgressEntity> loadProgressMap(long userId, List<ChapterEntity> seriesChapters) {
+        if (seriesChapters.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = seriesChapters.stream().map(ChapterEntity::getId).toList();
+        Map<Long, ReadingProgressEntity> result = new HashMap<>();
+        for (ReadingProgressEntity progress : readingProgress.findByIdUserIdAndIdChapterIdIn(userId, ids)) {
+            result.put(progress.getId().getChapterId(), progress);
+        }
+        return result;
+    }
+
+    /**
+     * Builds the OPDS-PSE 1.2 streaming link element.
+     *
+     * <p>{@code pse:count} is the total number of pages in the chapter.
+     * {@code pse:lastRead} is 1-based matching {@code reading_progress.current_page}
+     * (clamped safely to {@code [0, totalPages]} when {@code totalPages > 0}).
+     */
+    private static String pseStreamLink(String root, ChapterEntity chapter, ReadingProgressEntity progress) {
+        int totalPages = Math.max(0, chapter.getTotalPages());
+        StringBuilder sb = new StringBuilder();
+        sb.append("<link rel=\"").append(PSE_STREAM)
+                .append("\" href=\"").append(escape(root + "/chapters/" + chapter.getId() + "/pages/{pageNumber}"))
+                .append("\" type=\"image/jpeg\"")
+                .append(" pse:count=\"").append(totalPages).append("\"");
+        if (progress != null) {
+            int rawLastRead = Math.max(0, progress.getCurrentPage());
+            int lastRead = totalPages > 0 ? Math.min(rawLastRead, totalPages) : rawLastRead;
+            if (lastRead > 0) {
+                sb.append(" pse:lastRead=\"").append(lastRead).append("\"");
+            }
+            if (progress.getLastReadAt() != null && !progress.getLastReadAt().isBlank()) {
+                sb.append(" pse:lastReadDate=\"").append(escape(progress.getLastReadAt())).append("\"");
+            }
+        }
+        sb.append("/>");
+        return sb.toString();
     }
 
     private ResponseEntity<FileSystemResource> cover(String relativePath) throws IOException {
@@ -184,7 +291,7 @@ public class OpdsController {
         int start = page * PAGE_SIZE;
         int end = Math.min(start + PAGE_SIZE, entries.size());
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                + "<feed xmlns=\"http://www.w3.org/2005/Atom\"><id>urn:mungge:opds:" + id + "</id>"
+                + "<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:pse=\"" + PSE_NS + "\"><id>urn:mungge:opds:" + id + "</id>"
                 + "<title>" + escape(title) + "</title><updated>" + Instant.now() + "</updated>"
                 + "<author><name>Mungge</name></author>" + link("self", path + "?page=" + page, type)
                 + link("start", root, NAVIGATION)
@@ -205,15 +312,25 @@ public class OpdsController {
         return type == null ? "" : link(IMAGE, url, type);
     }
 
-    private static String coverType(String path) {
+    static String coverType(String path) {
         if (path == null) return null;
-        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        String lower = path.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".avif")) return "image/avif";
         return null;
+    }
+
+    static String resolveImageMediaType(String filename) {
+        String lower = filename != null ? filename.toLowerCase(Locale.ROOT) : "";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".avif")) return "image/avif";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        return "image/jpeg";
     }
 
     private static String link(String rel, String url, String type) {
@@ -229,7 +346,7 @@ public class OpdsController {
         return "/opds/" + key;
     }
 
-    private static ResponseStatusException notFound() {
+    static ResponseStatusException notFound() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Catalog item not found");
     }
 }
