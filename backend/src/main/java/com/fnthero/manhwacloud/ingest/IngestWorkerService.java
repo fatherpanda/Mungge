@@ -12,6 +12,7 @@ import com.fnthero.manhwacloud.metadata.ComicInfoMetadata;
 import com.fnthero.manhwacloud.metadata.ComicInfoXmlParser;
 import com.fnthero.manhwacloud.metadata.FilenameSeriesParser;
 import com.fnthero.manhwacloud.metadata.ParsedFilename;
+import com.fnthero.manhwacloud.sse.SseEventPublisher;
 import com.fnthero.manhwacloud.storage.StorageLocation;
 import com.fnthero.manhwacloud.storage.StorageProvider;
 import com.fnthero.manhwacloud.storage.StorageProviderRegistry;
@@ -79,6 +80,7 @@ public class IngestWorkerService {
     private final LibraryCloudSyncService libraryCloudSyncService;
     private final WatchSourceMarkers watchSourceMarkers;
     private final ChapterCoverFileService coverFiles;
+    private final SseEventPublisher sseEventPublisher;
     private final AtomicBoolean scheduledScanRunning = new AtomicBoolean(false);
     private final ConcurrentHashMap<Long, ReentrantLock> libraryScanLocks = new ConcurrentHashMap<>();
 
@@ -108,7 +110,8 @@ public class IngestWorkerService {
             com.fnthero.manhwacloud.domain.LibraryRepository libraryRepository,
             LibraryCloudSyncService libraryCloudSyncService,
             WatchSourceMarkers watchSourceMarkers,
-            ChapterCoverFileService coverFiles
+            ChapterCoverFileService coverFiles,
+            SseEventPublisher sseEventPublisher
     ) {
         this.persistence = persistence;
         this.watchFolderScanner = watchFolderScanner;
@@ -122,6 +125,7 @@ public class IngestWorkerService {
         this.libraryCloudSyncService = libraryCloudSyncService;
         this.watchSourceMarkers = watchSourceMarkers;
         this.coverFiles = coverFiles;
+        this.sseEventPublisher = sseEventPublisher;
     }
 
     @Scheduled(fixedDelayString = "${manhwa.ingest.scan-interval-ms:30000}", initialDelayString = "${manhwa.ingest.initial-delay-ms:15000}")
@@ -145,6 +149,13 @@ public class IngestWorkerService {
                     if (!processed.isEmpty() || regenerated > 0 || synced > 0) {
                         log.info("Scheduled watch scan processed {} file(s), regenerated {} thumbnail(s), synced {} chapter(s) to cloud for library '{}' ({})",
                                 processed.size(), regenerated, synced, lib.getName(), watchPaths);
+                        publishScanCompleted(Map.of(
+                                "libraryId", lib.getId(),
+                                "processedCount", processed.size(),
+                                "regeneratedThumbnails", regenerated,
+                                "syncedToCloud", synced,
+                                "scheduled", true
+                        ));
                     }
                 } catch (Exception e) {
                     log.warn("Scheduled watch scan failed for library '{}': {}", lib.getName(), e.getMessage());
@@ -254,7 +265,17 @@ public class IngestWorkerService {
             }
             long newSeriesCount = registered.stream().filter(LibraryScanReport.Registration::newSeries)
                     .map(LibraryScanReport.Registration::seriesId).distinct().count();
-            return new LibraryScanReport(libraryId, jobs.size(), newSeriesCount, registered, duplicates, failures);
+            LibraryScanReport report = new LibraryScanReport(libraryId, jobs.size(), newSeriesCount, registered, duplicates, failures);
+            publishScanCompleted(Map.of(
+                    "libraryId", libraryId,
+                    "processedCount", report.processedCount(),
+                    "newSeriesCount", report.newSeriesCount(),
+                    "registeredCount", report.registered().size(),
+                    "duplicateCount", report.duplicates().size(),
+                    "failureCount", report.failures().size(),
+                    "scheduled", false
+            ));
+            return report;
         } finally {
             lock.unlock();
         }
@@ -350,6 +371,14 @@ public class IngestWorkerService {
         job.setStatus("FAILED");
         job.setErrorMessage(reason);
         return job;
+    }
+
+    private void publishScanCompleted(Map<String, Object> summary) {
+        try {
+            sseEventPublisher.publishToAdmins("ingest.scan.completed", summary);
+        } catch (RuntimeException e) {
+            log.debug("Failed to publish ingest.scan.completed SSE event: {}", e.getMessage());
+        }
     }
 
     private static LibraryScanReport.FileResult scanFileResult(IngestJobEntity job) {

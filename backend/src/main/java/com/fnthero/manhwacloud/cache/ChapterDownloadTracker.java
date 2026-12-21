@@ -1,6 +1,8 @@
 package com.fnthero.manhwacloud.cache;
 
+import com.fnthero.manhwacloud.sse.SseEventPublisher;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,12 +22,24 @@ public class ChapterDownloadTracker {
 
     private final ConcurrentHashMap<Long, DownloadStatusDto> statusMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, ProgressTiming> timingMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Integer> lastPublishedPercent = new ConcurrentHashMap<>();
+    private final SseEventPublisher sseEventPublisher;
+
+    public ChapterDownloadTracker() {
+        this(null);
+    }
+
+    @Autowired
+    public ChapterDownloadTracker(SseEventPublisher sseEventPublisher) {
+        this.sseEventPublisher = sseEventPublisher;
+    }
 
     public void startDownloading(long chapterId, long totalBytes) {
         long safeTotal = Math.max(0L, totalBytes);
         long now = System.nanoTime();
         timingMap.put(chapterId, new ProgressTiming(now, now, 0L, 0L));
-        statusMap.put(chapterId, new DownloadStatusDto(
+        lastPublishedPercent.put(chapterId, 0);
+        DownloadStatusDto dto = new DownloadStatusDto(
                 chapterId,
                 STATUS_DOWNLOADING,
                 0L,
@@ -33,12 +47,14 @@ public class ChapterDownloadTracker {
                 0,
                 0L,
                 "다운로드를 시작합니다..."
-        ));
+        );
+        statusMap.put(chapterId, dto);
+        publishProgress(dto);
     }
 
     public void updateProgress(long chapterId, long downloadedBytes, long totalBytes) {
         long now = System.nanoTime();
-        statusMap.compute(chapterId, (id, existing) -> {
+        DownloadStatusDto updated = statusMap.compute(chapterId, (id, existing) -> {
             long safeDownloaded = Math.max(0L, downloadedBytes);
             long effectiveTotal = totalBytes > 0
                     ? totalBytes
@@ -55,10 +71,15 @@ public class ChapterDownloadTracker {
                     "다운로드 중..."
             );
         });
+        Integer prevPercent = lastPublishedPercent.get(chapterId);
+        if (updated != null && (prevPercent == null || prevPercent != updated.percent())) {
+            lastPublishedPercent.put(chapterId, updated.percent());
+            publishProgress(updated);
+        }
     }
 
     public void markDecrypting(long chapterId) {
-        statusMap.compute(chapterId, (id, existing) -> {
+        DownloadStatusDto updated = statusMap.compute(chapterId, (id, existing) -> {
             long total = existing != null ? existing.totalBytes() : 0L;
             long downloaded = total > 0 ? total : (existing != null ? existing.downloadedBytes() : 0L);
             int percent = total > 0 ? 100 : (existing != null ? Math.min(100, existing.percent()) : 100);
@@ -73,11 +94,13 @@ public class ChapterDownloadTracker {
                     "아카이브 복호화 중..."
             );
         });
+        publishProgress(updated);
     }
 
     public void markReady(long chapterId) {
         timingMap.remove(chapterId);
-        statusMap.compute(chapterId, (id, existing) -> {
+        lastPublishedPercent.remove(chapterId);
+        DownloadStatusDto updated = statusMap.compute(chapterId, (id, existing) -> {
             long total = existing != null ? existing.totalBytes() : 0L;
             return new DownloadStatusDto(
                     id,
@@ -89,12 +112,14 @@ public class ChapterDownloadTracker {
                     "준비 완료"
             );
         });
+        publishProgress(updated);
     }
 
     public void markFailed(long chapterId, String message) {
         timingMap.remove(chapterId);
+        lastPublishedPercent.remove(chapterId);
         String safeMessage = (message != null && !message.isBlank()) ? message : "다운로드 실패";
-        statusMap.compute(chapterId, (id, existing) -> {
+        DownloadStatusDto updated = statusMap.compute(chapterId, (id, existing) -> {
             long downloaded = existing != null ? existing.downloadedBytes() : 0L;
             long total = existing != null ? existing.totalBytes() : 0L;
             int percent = existing != null ? existing.percent() : 0;
@@ -108,6 +133,18 @@ public class ChapterDownloadTracker {
                     safeMessage
             );
         });
+        publishProgress(updated);
+    }
+
+    private void publishProgress(DownloadStatusDto dto) {
+        if (sseEventPublisher == null || dto == null) {
+            return;
+        }
+        try {
+            sseEventPublisher.publishToAll("chapter.download.progress", dto);
+        } catch (RuntimeException ignored) {
+            // Best-effort SSE notification
+        }
     }
 
     public DownloadStatusDto getStatus(long chapterId) {
