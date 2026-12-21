@@ -51,7 +51,8 @@ public class SecurityConfig {
                                 "/api/health",
                                 "/actuator/health",
                                 "/api/auth/setup",
-                                "/api/auth/login"
+                                "/api/auth/login",
+                                "/api/v1/**"
                         )
                         .ignoringRequestMatchers(KavitaApiKey.FOLDER_SCAN, KavitaApiKey.HEADER_ROUTES)
                 )
@@ -66,7 +67,8 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/api/auth/status",
                                 "/api/auth/setup",
-                                "/api/auth/login"
+                                "/api/auth/login",
+                                "/api/v1/**"
                         ).permitAll()
                         .requestMatchers(KavitaApiKey.FOLDER_SCAN).permitAll()
                         .requestMatchers(KavitaApiKey.HEADER_ROUTES).hasAuthority(KavitaApiKey.AUTHORITY)
