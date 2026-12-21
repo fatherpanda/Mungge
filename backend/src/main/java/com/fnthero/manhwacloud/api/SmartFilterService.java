@@ -68,6 +68,7 @@ public class SmartFilterService {
     private final SeriesTagService seriesTagService;
     private final ObjectMapper objectMapper;
     private final ContentAccessService contentAccessService;
+    private final SmartFilterQueryBuilder smartFilterQueryBuilder;
 
     public SmartFilterService(
             SmartFilterRepository smartFilterRepository,
@@ -76,7 +77,8 @@ public class SmartFilterService {
             ReadingProgressRepository progressRepository,
             SeriesTagService seriesTagService,
             ObjectMapper objectMapper,
-            ContentAccessService contentAccessService
+            ContentAccessService contentAccessService,
+            SmartFilterQueryBuilder smartFilterQueryBuilder
     ) {
         this.smartFilterRepository = smartFilterRepository;
         this.seriesRepository = seriesRepository;
@@ -85,6 +87,7 @@ public class SmartFilterService {
         this.seriesTagService = seriesTagService;
         this.objectMapper = objectMapper;
         this.contentAccessService = contentAccessService;
+        this.smartFilterQueryBuilder = smartFilterQueryBuilder;
     }
 
     @Transactional(readOnly = true)
@@ -102,6 +105,9 @@ public class SmartFilterService {
             Integer size
     ) {
         SmartFilterCriteria normalized = normalizeCriteria(criteria);
+        if (smartFilterQueryBuilder.canPushDown(normalized)) {
+            return evaluatePageViaSql(userId, normalized, page, size);
+        }
         EvaluationContext context = buildEvaluationContext(userId, normalized);
         List<SeriesEntity> matched = filterAndSort(normalized, context);
         int total = matched.size();
@@ -120,6 +126,55 @@ public class SmartFilterService {
         List<SeriesEntity> slice = fromIndex < toIndex ? matched.subList(fromIndex, toIndex) : List.of();
         boolean hasMore = toIndex < total;
         return new PagedSeriesResult(toSeriesDtos(slice, context), total, effectivePage, effectiveSize, hasMore);
+    }
+
+    private PagedSeriesResult evaluatePageViaSql(
+            long userId,
+            SmartFilterCriteria normalized,
+            Integer page,
+            Integer size
+    ) {
+        ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
+        long total = smartFilterQueryBuilder.countSeries(userId, access, normalized);
+
+        if (page == null && size == null) {
+            if (total == 0) {
+                return new PagedSeriesResult(List.of(), 0, 0, 0, false);
+            }
+            List<SeriesEntity> allMatched = smartFilterQueryBuilder.findSeriesPage(userId, access, normalized, null, null);
+            return new PagedSeriesResult(toSeriesDtosFromPage(allMatched), total, 0, (int) total, false);
+        }
+
+        int effectivePage = page != null ? Math.max(0, page) : 0;
+        int effectiveSize = size != null
+                ? Math.min(MAX_PAGE_SIZE, Math.max(1, size))
+                : DEFAULT_PAGE_SIZE;
+        long offsetLong = (long) effectivePage * effectiveSize;
+        if (total == 0 || offsetLong >= total) {
+            return new PagedSeriesResult(List.of(), total, effectivePage, effectiveSize, false);
+        }
+
+        List<SeriesEntity> slice = smartFilterQueryBuilder.findSeriesPage(
+                userId, access, normalized, effectiveSize, (int) offsetLong
+        );
+        boolean hasMore = offsetLong + slice.size() < total;
+        return new PagedSeriesResult(toSeriesDtosFromPage(slice), total, effectivePage, effectiveSize, hasMore);
+    }
+
+    private List<ApiDtos.SeriesDto> toSeriesDtosFromPage(List<SeriesEntity> seriesList) {
+        if (seriesList.isEmpty()) {
+            return List.of();
+        }
+        List<Long> seriesIds = seriesList.stream().map(SeriesEntity::getId).toList();
+        Map<Long, int[]> chapterCountsBySeries = smartFilterQueryBuilder.fetchChapterCountsBySeriesIds(seriesIds);
+        Map<Long, List<String>> tagsBySeries = seriesTagService.getTagsBySeriesIds(seriesIds);
+        List<ApiDtos.SeriesDto> result = new ArrayList<>(seriesList.size());
+        for (SeriesEntity series : seriesList) {
+            int[] counts = chapterCountsBySeries.getOrDefault(series.getId(), new int[]{0, 0});
+            List<String> tags = tagsBySeries.getOrDefault(series.getId(), List.of());
+            result.add(ApiDtos.SeriesDto.from(series, counts[0], counts[1], tags));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -507,7 +562,8 @@ public class SmartFilterService {
         if (containsIgnoreCase(series.getTitle(), lowerNeedle)
                 || containsIgnoreCase(series.getLocalizedTitle(), lowerNeedle)
                 || containsIgnoreCase(series.getAuthor(), lowerNeedle)
-                || containsIgnoreCase(series.getArtist(), lowerNeedle)) {
+                || containsIgnoreCase(series.getArtist(), lowerNeedle)
+                || containsIgnoreCase(series.getPublisher(), lowerNeedle)) {
             return true;
         }
         for (String tag : seriesTags) {
