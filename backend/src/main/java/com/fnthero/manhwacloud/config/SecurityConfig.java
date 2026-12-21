@@ -51,7 +51,8 @@ public class SecurityConfig {
                                 "/api/health",
                                 "/actuator/health",
                                 "/api/auth/setup",
-                                "/api/auth/login"
+                                "/api/auth/login",
+                                "/koreader/**"
                         )
                         .ignoringRequestMatchers(KavitaApiKey.FOLDER_SCAN, KavitaApiKey.HEADER_ROUTES)
                 )
@@ -70,6 +71,7 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(KavitaApiKey.FOLDER_SCAN).permitAll()
                         .requestMatchers(KavitaApiKey.HEADER_ROUTES).hasAuthority(KavitaApiKey.AUTHORITY)
+                        .requestMatchers("/koreader/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
