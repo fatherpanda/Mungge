@@ -95,6 +95,7 @@ public class ReaderSettingsController {
                     fitMode, fitModeNode != null);
             return ResponseEntity.noContent().build();
         }
+        validateScopeTarget(authentication, scope, request.scopeId());
         long targetUserId = isPublic ? ReaderSettingsResolver.SHARED_USER_ID : user.userId();
         resolver.upsert(
                 request.scopeType().toUpperCase(),
@@ -127,15 +128,27 @@ public class ReaderSettingsController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only administrators can delete shared reader settings");
         }
         String device = device(deviceKey);
+        String scope = scopeType.toUpperCase(java.util.Locale.ROOT);
         if (!ReaderSettingsResolver.DEFAULT_DEVICE_KEY.equals(device)) {
-            String scope = scopeType.toUpperCase(java.util.Locale.ROOT);
             validateProfileTarget(authentication, scope, scopeId, shared);
             resolver.deleteProfile(scope, scopeId, user.userId(), device);
             return ResponseEntity.noContent().build();
         }
+        validateScopeTarget(authentication, scope, scopeId);
         long targetUserId = shared ? ReaderSettingsResolver.SHARED_USER_ID : user.userId();
-        resolver.delete(scopeType.toUpperCase(), scopeId, targetUserId);
+        resolver.delete(scope, scopeId, targetUserId);
         return ResponseEntity.noContent().build();
+    }
+
+    private void validateScopeTarget(Authentication authentication, String scope, long id) {
+        switch (scope) {
+            case "CHAPTER" -> access.requireAccessibleChapter(authentication, id);
+            case "SERIES" -> access.requireAccessibleSeries(authentication, id);
+            case "LIBRARY" -> {
+                // LIBRARY settings are restricted to ADMIN callers above.
+            }
+            default -> throw new IllegalArgumentException("Unknown reader settings scope");
+        }
     }
 
     private void validateProfileTarget(Authentication authentication, String scope, long id, boolean shared) {

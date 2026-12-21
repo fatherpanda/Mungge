@@ -135,7 +135,7 @@ public class KavitaController {
     public ResponseEntity<Void> updateChapter(@Valid @RequestBody ChapterUpdateRequest request) {
         ChapterEntity chapter = chapters.findById(request.id())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found"));
-        if (request.titleName() != null && !request.titleName().isBlank()) {
+        if (request.titleName() != null && !request.titleName().isBlank() && !chapter.isTitleLocked()) {
             chapter.setTitle(request.titleName().strip());
         }
         if (request.titleNameLocked() != null) {
@@ -145,7 +145,9 @@ public class KavitaController {
             if (!Double.isFinite(request.sortOrder()) || request.sortOrder() < 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid chapter sort order");
             }
-            chapter.setChapterNumber(request.sortOrder());
+            if (!chapter.isSortOrderLocked()) {
+                chapter.setChapterNumber(request.sortOrder());
+            }
         }
         if (request.sortOrderLocked() != null) {
             chapter.setSortOrderLocked(request.sortOrderLocked());
