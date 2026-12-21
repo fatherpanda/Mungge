@@ -133,6 +133,9 @@
       "UPLOADING": "Uploading"
     },
     "localDecryptedCacheHotSsd": "Local decrypted cache (Hot SSD)",
+    "liveConnected": "Live",
+    "liveDisconnected": "Live paused",
+    "liveReconnecting": "Reconnecting...",
     "noActiveOrRecentlyCompletedImportJobs": "No active or recently completed import jobs.",
     "noDuplicatesFound": "No duplicate files found.",
     "originalFilename": "Original filename",
@@ -806,6 +809,26 @@
     "newPasswordOnlyEnterToChange": "New password (only enter to change)",
     "noUsersToDisplay": "No users to display.",
     "notIssued": "Not issued",
+    "adminHasAllPermissions": "Administrators have all permissions.",
+    "couldNotLoadPermissions": "Could not load user permissions. Existing permissions will not be overwritten on save.",
+    "loadingPermissions": "Loading permissions...",
+    "permissionDescriptions": {
+      "BOOKMARK_EDIT": "Allow adding and deleting page bookmarks.",
+      "CHANGE_PASSWORD": "Allow changing the account password.",
+      "FILE_DOWNLOAD": "Allow downloading original or chapter archive files.",
+      "KOREADER_SYNC": "Allow syncing reading progress with KOReader.",
+      "OPDS_ACCESS": "Allow accessing OPDS catalogs and external reader apps.",
+      "PAGE_STREAMING": "Allow streaming pages in the web reader."
+    },
+    "permissionLabels": {
+      "BOOKMARK_EDIT": "Bookmark editing",
+      "CHANGE_PASSWORD": "Change password",
+      "FILE_DOWNLOAD": "File download",
+      "KOREADER_SYNC": "KOReader sync",
+      "OPDS_ACCESS": "OPDS access",
+      "PAGE_STREAMING": "Page streaming"
+    },
+    "permissions": "Permissions",
     "opdsKey": "OPDS key",
     "user": "User",
     "userRole": "User"

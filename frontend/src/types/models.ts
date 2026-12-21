@@ -5,6 +5,13 @@ export type PublicationStatus = 'ONGOING' | 'COMPLETED' | 'HIATUS'
 export type AgeRating = 'EVERYONE' | 'TEEN' | 'MATURE' | 'ADULT'
 export type FileFormat = 'CBZ' | 'CBR' | 'CB7'
 export type UserRole = 'ADMIN' | 'USER'
+export type UserPermission =
+  | 'FILE_DOWNLOAD'
+  | 'PAGE_STREAMING'
+  | 'OPDS_ACCESS'
+  | 'KOREADER_SYNC'
+  | 'CHANGE_PASSWORD'
+  | 'BOOKMARK_EDIT'
 export type LibraryViewMode = 'grid' | 'list'
 
 export type ReadDirection = 'RTL' | 'LTR' | 'TB'

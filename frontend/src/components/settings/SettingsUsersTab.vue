@@ -6,16 +6,27 @@ import {
   createUser,
   deleteUser,
   getUserLibraryAccess,
+  getUserPermissions,
   getUsers,
   updateUser,
   updateUserLibraryAccess,
+  updateUserPermissions,
 } from '@/api/admin'
 import { getLibraries } from '@/api/library'
 import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
-import type { AgeRating, Library, User, UserRole } from '@/types/models'
+import type { AgeRating, Library, User, UserPermission, UserRole } from '@/types/models'
+
+const USER_PERMISSIONS: UserPermission[] = [
+  'FILE_DOWNLOAD',
+  'PAGE_STREAMING',
+  'OPDS_ACCESS',
+  'KOREADER_SYNC',
+  'CHANGE_PASSWORD',
+  'BOOKMARK_EDIT',
+]
 
 const authStore = useAuthStore()
 
@@ -26,6 +37,9 @@ const submitting = ref(false)
 const loadingLibraryAccess = ref(false)
 const libraryAccessError = ref<string | null>(null)
 const selectedLibraryIds = ref<number[]>([])
+const loadingPermissions = ref(false)
+const permissionsError = ref<string | null>(null)
+const selectedPermissions = ref<UserPermission[]>([])
 const errorMessage = ref<string | null>(null)
 const noticeMessage = ref<string | null>(null)
 
@@ -89,6 +103,9 @@ function openCreateModal(): void {
   selectedLibraryIds.value = []
   libraryAccessError.value = null
   loadingLibraryAccess.value = false
+  selectedPermissions.value = []
+  permissionsError.value = null
+  loadingPermissions.value = false
   showModal.value = true
 }
 
@@ -101,19 +118,44 @@ async function openEditModal(user: User): Promise<void> {
   selectedLibraryIds.value = []
   libraryAccessError.value = null
   loadingLibraryAccess.value = true
+  selectedPermissions.value = []
+  permissionsError.value = null
+  loadingPermissions.value = true
   showModal.value = true
-  try {
-    const access = await getUserLibraryAccess(user.id)
-    if (editingUser.value?.id !== user.id) return
-    selectedLibraryIds.value = [...access.libraryIds]
-  } catch {
-    if (editingUser.value?.id !== user.id) return
-    libraryAccessError.value = t('users.couldNotLoadLibraryAccess')
-  } finally {
-    if (editingUser.value?.id === user.id) {
-      loadingLibraryAccess.value = false
+
+  const loadLibraryAccessTask = (async () => {
+    try {
+      const access = await getUserLibraryAccess(user.id)
+      if (editingUser.value?.id !== user.id) return
+      selectedLibraryIds.value = [...access.libraryIds]
+    } catch {
+      if (editingUser.value?.id !== user.id) return
+      libraryAccessError.value = t('users.couldNotLoadLibraryAccess')
+    } finally {
+      if (editingUser.value?.id === user.id) {
+        loadingLibraryAccess.value = false
+      }
     }
-  }
+  })()
+
+  const loadPermissionsTask = (async () => {
+    try {
+      const res = await getUserPermissions(user.id)
+      if (editingUser.value?.id !== user.id) return
+      selectedPermissions.value = res.permissions.filter((p): p is UserPermission =>
+        USER_PERMISSIONS.includes(p),
+      )
+    } catch {
+      if (editingUser.value?.id !== user.id) return
+      permissionsError.value = t('users.couldNotLoadPermissions')
+    } finally {
+      if (editingUser.value?.id === user.id) {
+        loadingPermissions.value = false
+      }
+    }
+  })()
+
+  await Promise.all([loadLibraryAccessTask, loadPermissionsTask])
 }
 
 async function handleSubmit(): Promise<void> {
@@ -136,6 +178,9 @@ async function handleSubmit(): Promise<void> {
       })
       if (!loadingLibraryAccess.value && !libraryAccessError.value) {
         await updateUserLibraryAccess(editingUser.value.id, selectedLibraryIds.value)
+      }
+      if (form.role !== 'ADMIN' && !loadingPermissions.value && !permissionsError.value) {
+        await updateUserPermissions(editingUser.value.id, selectedPermissions.value)
       }
       users.value = users.value.map((u) => (u.id === updated.id ? updated : u))
       noticeMessage.value = t('users.accountWasUpdated', { username: updated.username })
@@ -335,7 +380,7 @@ onMounted(() => {
         role="dialog"
         aria-modal="true"
         :aria-label="editingUser ? t('users.editUser') : t('users.addAUser')"
-        class="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
+        class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] shadow-[var(--shadow-modal)] p-5 space-y-4"
       >
         <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
           <h3 class="text-[var(--text-sm)] font-semibold">
@@ -442,6 +487,52 @@ onMounted(() => {
             </template>
           </fieldset>
 
+          <fieldset v-if="editingUser" class="space-y-2 border-t border-[var(--card-border)] pt-3">
+            <legend class="text-[var(--muted-foreground)]">{{ t('users.permissions') }}</legend>
+            <p v-if="form.role === 'ADMIN'" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+              {{ t('users.adminHasAllPermissions') }}
+            </p>
+            <p v-else-if="loadingPermissions" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+              {{ t('users.loadingPermissions') }}
+            </p>
+            <p v-else-if="permissionsError" class="text-[var(--text-2xs)] text-[var(--danger-foreground)]">
+              {{ permissionsError }}
+            </p>
+            <div
+              v-if="form.role === 'ADMIN' || (!loadingPermissions && !permissionsError)"
+              class="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] p-2"
+              :class="{ 'opacity-60': form.role === 'ADMIN' }"
+            >
+              <label
+                v-for="perm in USER_PERMISSIONS"
+                :key="perm"
+                class="flex items-start gap-2 select-none"
+                :class="form.role === 'ADMIN' ? 'cursor-not-allowed' : 'cursor-pointer'"
+              >
+                <input
+                  v-if="form.role === 'ADMIN'"
+                  type="checkbox"
+                  checked
+                  disabled
+                  class="mt-0.5 rounded border-[var(--border)]"
+                />
+                <input
+                  v-else
+                  v-model="selectedPermissions"
+                  type="checkbox"
+                  :value="perm"
+                  class="mt-0.5 rounded border-[var(--border)]"
+                />
+                <span class="min-w-0">
+                  <span class="block font-medium">{{ t(`users.permissionLabels.${perm}`) }}</span>
+                  <span class="block text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+                    {{ t(`users.permissionDescriptions.${perm}`) }}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
           <div class="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
             <button
               type="button"
@@ -452,7 +543,7 @@ onMounted(() => {
             </button>
             <button
               type="submit"
-              :disabled="submitting || loadingLibraryAccess"
+              :disabled="submitting || loadingLibraryAccess || loadingPermissions"
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
             >
               {{ submitting ? t('common.saving') : t('common.save') }}

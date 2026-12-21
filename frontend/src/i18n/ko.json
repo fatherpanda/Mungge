@@ -133,6 +133,9 @@
       "UPLOADING": "업로드 중"
     },
     "localDecryptedCacheHotSsd": "로컬 복호화 캐시 (Hot SSD)",
+    "liveConnected": "실시간 연결됨",
+    "liveDisconnected": "실시간 중지됨",
+    "liveReconnecting": "재연결 중...",
     "noActiveOrRecentlyCompletedImportJobs": "진행 중이거나 최근 처리된 인제스트 작업이 없습니다.",
     "noDuplicatesFound": "중복 파일이 발견되지 않았습니다.",
     "originalFilename": "원본 파일명",
@@ -806,6 +809,26 @@
     "newPasswordOnlyEnterToChange": "새 비밀번호 (변경 시에만 입력)",
     "noUsersToDisplay": "표시할 사용자가 없습니다.",
     "notIssued": "미발급",
+    "adminHasAllPermissions": "관리자는 모든 권한을 가집니다.",
+    "couldNotLoadPermissions": "세부 권한을 불러오지 못했습니다. 저장 시 기존 권한은 변경되지 않습니다.",
+    "loadingPermissions": "세부 권한을 불러오는 중...",
+    "permissionDescriptions": {
+      "BOOKMARK_EDIT": "페이지 북마크를 추가하거나 삭제할 수 있습니다.",
+      "CHANGE_PASSWORD": "계정 비밀번호를 직접 변경할 수 있습니다.",
+      "FILE_DOWNLOAD": "원본 또는 챕터 압축 파일을 다운로드할 수 있습니다.",
+      "KOREADER_SYNC": "KOReader 읽기 진행률 동기화를 사용할 수 있습니다.",
+      "OPDS_ACCESS": "OPDS 카탈로그 및 외부 리더 앱 연동을 사용할 수 있습니다.",
+      "PAGE_STREAMING": "웹 뷰어에서 페이지를 스트리밍으로 열람할 수 있습니다."
+    },
+    "permissionLabels": {
+      "BOOKMARK_EDIT": "북마크 편집",
+      "CHANGE_PASSWORD": "비밀번호 변경",
+      "FILE_DOWNLOAD": "파일 다운로드",
+      "KOREADER_SYNC": "KOReader 동기화",
+      "OPDS_ACCESS": "OPDS 접근",
+      "PAGE_STREAMING": "페이지 스트리밍"
+    },
+    "permissions": "세부 권한",
     "opdsKey": "OPDS 키",
     "user": "USER (일반)",
     "userRole": "일반 사용자"

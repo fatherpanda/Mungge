@@ -13,6 +13,7 @@ import {
 import SettingsGDriveCard from '@/components/settings/SettingsGDriveCard.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import { useSseEvents } from '@/composables/useSseEvents'
 import { extractApiErrorMessage } from '@/utils/error'
 import type {
   CacheStatusResponse,
@@ -118,6 +119,17 @@ async function handleCheckDuplicates(): Promise<void> {
   }
 }
 
+const { connected: sseConnected, reconnecting: sseReconnecting, stopped: sseStopped } = useSseEvents({
+  handlers: {
+    'ingest.scan.completed': () => {
+      void loadAll(true)
+    },
+    'backup.completed': () => {
+      void loadAll(true)
+    },
+  },
+})
+
 onMounted(() => {
   if (route.query.gdrive === 'connected') {
     notice.value = t('cloud.connectedToGoogleDriveThroughOauth2')
@@ -200,8 +212,33 @@ onMounted(() => {
 
     <!-- Watch Folder 2-Phase Ingest Queue -->
     <div class="rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] overflow-hidden">
-      <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-        <h3 class="text-[var(--text-sm)] font-semibold">{{ t('cloud.twoPhaseWatchFolderImportQueue') }}</h3>
+      <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h3 class="text-[var(--text-sm)] font-semibold">{{ t('cloud.twoPhaseWatchFolderImportQueue') }}</h3>
+          <span
+            v-if="sseConnected"
+            class="text-[var(--text-2xs)] px-1.5 py-0.5 rounded-[var(--radius-sm)] border"
+            style="
+              background-color: var(--success-subtle);
+              border-color: var(--success-border);
+              color: var(--success-foreground);
+            "
+          >
+            {{ t('cloud.liveConnected') }}
+          </span>
+          <span
+            v-else-if="sseReconnecting"
+            class="text-[var(--text-2xs)] px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--muted-foreground)]"
+          >
+            {{ t('cloud.liveReconnecting') }}
+          </span>
+          <span
+            v-else-if="sseStopped"
+            class="text-[var(--text-2xs)] px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--muted-foreground)]"
+          >
+            {{ t('cloud.liveDisconnected') }}
+          </span>
+        </div>
         <button
           type="button"
           class="w-7 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
