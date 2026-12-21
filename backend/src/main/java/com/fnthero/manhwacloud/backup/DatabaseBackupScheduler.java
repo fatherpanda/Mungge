@@ -8,6 +8,7 @@ import com.fnthero.manhwacloud.domain.OAuthTokenEntity;
 import com.fnthero.manhwacloud.gdrive.DriveFolderItem;
 import com.fnthero.manhwacloud.gdrive.GoogleDriveClient;
 import com.fnthero.manhwacloud.gdrive.GoogleDriveOAuthService;
+import com.fnthero.manhwacloud.sse.SseEventPublisher;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileStore;
@@ -18,7 +19,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
@@ -59,6 +62,7 @@ public class DatabaseBackupScheduler {
     private final BackupHistoryRepository backupHistoryRepository;
     private final GoogleDriveOAuthService oauthService;
     private final GoogleDriveClient driveClient;
+    private final SseEventPublisher sseEventPublisher;
     private final ReentrantLock backupLock = new ReentrantLock();
 
     public DatabaseBackupScheduler(
@@ -67,7 +71,8 @@ public class DatabaseBackupScheduler {
             StreamingCryptoService cryptoService,
             BackupHistoryRepository backupHistoryRepository,
             GoogleDriveOAuthService oauthService,
-            GoogleDriveClient driveClient
+            GoogleDriveClient driveClient,
+            SseEventPublisher sseEventPublisher
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.appProperties = appProperties;
@@ -75,6 +80,7 @@ public class DatabaseBackupScheduler {
         this.backupHistoryRepository = backupHistoryRepository;
         this.oauthService = oauthService;
         this.driveClient = driveClient;
+        this.sseEventPublisher = sseEventPublisher;
     }
 
     @Scheduled(cron = "0 0 3 * * *")
@@ -142,12 +148,16 @@ public class DatabaseBackupScheduler {
             jdbcTemplate.query("PRAGMA wal_checkpoint(TRUNCATE)", rs -> {});
 
             history.setStatus("SUCCESS");
-            return backupHistoryRepository.save(history);
+            BackupHistoryEntity saved = backupHistoryRepository.save(history);
+            publishBackupCompleted(saved);
+            return saved;
         } catch (Exception e) {
             log.error("SQLite backup failed", e);
             history.setStatus("FAILED");
             history.setErrorMessage(e.getMessage());
-            return backupHistoryRepository.save(history);
+            BackupHistoryEntity saved = backupHistoryRepository.save(history);
+            publishBackupCompleted(saved);
+            return saved;
         } finally {
             try {
                 Files.deleteIfExists(plainSnapshot);
@@ -214,6 +224,22 @@ public class DatabaseBackupScheduler {
 
     public void restoreBackup(Path encryptedBackup, Path targetDbPath) throws IOException, GeneralSecurityException {
         cryptoService.decryptFile(encryptedBackup, targetDbPath, BACKUP_AAD);
+    }
+
+    private void publishBackupCompleted(BackupHistoryEntity saved) {
+        try {
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("id", saved.getId());
+            summary.put("filename", saved.getFilename());
+            summary.put("fileSize", saved.getFileSize());
+            summary.put("status", saved.getStatus());
+            summary.put("gdriveFileId", saved.getGdriveFileId());
+            summary.put("errorMessage", saved.getErrorMessage());
+            summary.put("timestamp", Instant.now().toString());
+            sseEventPublisher.publishToAdmins("backup.completed", summary);
+        } catch (RuntimeException e) {
+            log.debug("Failed to publish backup.completed SSE event: {}", e.getMessage());
+        }
     }
 
     private static void ensureSufficientDiskSpace(Path dir) throws IOException {
