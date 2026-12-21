@@ -38,3 +38,14 @@ export async function getMe(): Promise<User> {
 export async function updateDefaultLibraryView(defaultLibraryView: LibraryViewMode): Promise<void> {
   await apiClient.put('/auth/me/default-library-view', { defaultLibraryView })
 }
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  const { data } = await apiClient.put<{ message: string }>('/auth/password', {
+    currentPassword,
+    newPassword,
+  })
+  return data
+}

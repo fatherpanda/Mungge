@@ -27,7 +27,7 @@ async function handleSubmit(): Promise<void> {
   errorMessage.value = null
 
   if (isSetupMode.value) {
-    if (password.value.length < 8) {
+    if (password.value.length < 6) {
       errorMessage.value = 'login.passwordLengthError'
       return
     }

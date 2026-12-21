@@ -2,18 +2,30 @@
 import { t } from '@/i18n'
 import { AGE_RATING_OPTIONS, formatAccessRating, formatUserRole } from '@/utils/formatters'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { createUser, deleteUser, getUsers, updateUser } from '@/api/admin'
+import {
+  createUser,
+  deleteUser,
+  getUserLibraryAccess,
+  getUsers,
+  updateUser,
+  updateUserLibraryAccess,
+} from '@/api/admin'
+import { getLibraries } from '@/api/library'
 import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
-import type { AgeRating, User, UserRole } from '@/types/models'
+import type { AgeRating, Library, User, UserRole } from '@/types/models'
 
 const authStore = useAuthStore()
 
 const users = ref<User[]>([])
+const libraries = ref<Library[]>([])
 const loading = ref(false)
 const submitting = ref(false)
+const loadingLibraryAccess = ref(false)
+const libraryAccessError = ref<string | null>(null)
+const selectedLibraryIds = ref<number[]>([])
 const errorMessage = ref<string | null>(null)
 const noticeMessage = ref<string | null>(null)
 
@@ -60,35 +72,71 @@ async function loadUsers(): Promise<void> {
   }
 }
 
+async function loadLibraries(): Promise<void> {
+  try {
+    libraries.value = await getLibraries()
+  } catch {
+    libraries.value = []
+  }
+}
+
 function openCreateModal(): void {
   editingUser.value = null
   form.username = ''
   form.password = ''
   form.role = 'USER'
   form.maxAgeRating = 'ADULT'
+  selectedLibraryIds.value = []
+  libraryAccessError.value = null
+  loadingLibraryAccess.value = false
   showModal.value = true
 }
 
-function openEditModal(user: User): void {
+async function openEditModal(user: User): Promise<void> {
   editingUser.value = user
   form.username = user.username
   form.password = ''
   form.role = user.role
   form.maxAgeRating = user.maxAgeRating
+  selectedLibraryIds.value = []
+  libraryAccessError.value = null
+  loadingLibraryAccess.value = true
   showModal.value = true
+  try {
+    const access = await getUserLibraryAccess(user.id)
+    if (editingUser.value?.id !== user.id) return
+    selectedLibraryIds.value = [...access.libraryIds]
+  } catch {
+    if (editingUser.value?.id !== user.id) return
+    libraryAccessError.value = t('users.couldNotLoadLibraryAccess')
+  } finally {
+    if (editingUser.value?.id === user.id) {
+      loadingLibraryAccess.value = false
+    }
+  }
 }
 
 async function handleSubmit(): Promise<void> {
-  submitting.value = true
   errorMessage.value = null
   noticeMessage.value = null
+
+  const passwordValue = editingUser.value ? form.password.trim() : form.password
+  if ((!editingUser.value || passwordValue.length > 0) && passwordValue.length < 6) {
+    errorMessage.value = t('users.passwordLengthError')
+    return
+  }
+
+  submitting.value = true
   try {
     if (editingUser.value) {
       const updated = await updateUser(editingUser.value.id, {
         role: form.role,
         maxAgeRating: form.maxAgeRating,
-        newPassword: form.password.trim() || undefined,
+        newPassword: passwordValue || undefined,
       })
+      if (!loadingLibraryAccess.value && !libraryAccessError.value) {
+        await updateUserLibraryAccess(editingUser.value.id, selectedLibraryIds.value)
+      }
       users.value = users.value.map((u) => (u.id === updated.id ? updated : u))
       noticeMessage.value = t('users.accountWasUpdated', { username: updated.username })
     } else {
@@ -133,6 +181,7 @@ async function confirmDeleteUser(): Promise<void> {
 
 onMounted(() => {
   void loadUsers()
+  void loadLibraries()
 })
 </script>
 
@@ -324,8 +373,8 @@ onMounted(() => {
               v-model="form.password"
               type="password"
               :required="!editingUser"
-              minlength="4"
-              :placeholder="t('users.atLeast4Characters')"
+              minlength="6"
+              :placeholder="t('users.atLeast6Characters')"
               class="w-full h-8 px-2.5 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]"
             />
           </div>
@@ -356,6 +405,43 @@ onMounted(() => {
             </div>
           </div>
 
+          <fieldset v-if="editingUser" class="space-y-2 border-t border-[var(--card-border)] pt-3">
+            <legend class="text-[var(--muted-foreground)]">{{ t('users.libraryAccess') }}</legend>
+            <p v-if="loadingLibraryAccess" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+              {{ t('users.loadingLibraryAccess') }}
+            </p>
+            <p v-else-if="libraryAccessError" class="text-[var(--text-2xs)] text-[var(--danger-foreground)]">
+              {{ libraryAccessError }}
+            </p>
+            <p v-else-if="libraries.length === 0" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+              {{ t('users.noLibrariesAvailable') }}
+            </p>
+            <template v-else>
+              <div class="max-h-36 overflow-y-auto space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] p-2">
+                <label
+                  v-for="lib in libraries"
+                  :key="lib.id"
+                  class="flex items-center gap-2 cursor-pointer select-none"
+                >
+                  <input
+                    v-model="selectedLibraryIds"
+                    type="checkbox"
+                    :value="lib.id"
+                    class="rounded border-[var(--border)]"
+                  />
+                  <span class="truncate">{{ lib.name }}</span>
+                </label>
+              </div>
+              <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+                {{
+                  selectedLibraryIds.length === 0
+                    ? t('users.allLibrariesAllowed')
+                    : t('users.selectedLibrariesCount', { count: selectedLibraryIds.length })
+                }}
+              </p>
+            </template>
+          </fieldset>
+
           <div class="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
             <button
               type="button"
@@ -366,7 +452,7 @@ onMounted(() => {
             </button>
             <button
               type="submit"
-              :disabled="submitting"
+              :disabled="submitting || loadingLibraryAccess"
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
             >
               {{ submitting ? t('common.saving') : t('common.save') }}
