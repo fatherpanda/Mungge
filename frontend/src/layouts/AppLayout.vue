@@ -30,7 +30,9 @@ useModalFocusTrap({
 })
 const sidebarCollapsed = ref(false)
 const searchInputRef = ref<HTMLInputElement | null>(null)
-const quickSmartFilters = computed(() => libraryStore.smartFilters.slice(0, 5))
+const quickSmartFilters = computed(() =>
+  libraryStore.smartFilters.filter((f) => f.pinned).slice(0, 5),
+)
 
 function applyTheme(light: boolean): void {
   isLightTheme.value = light

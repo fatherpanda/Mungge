@@ -130,6 +130,21 @@ export async function deleteUser(id: number): Promise<void> {
   await apiClient.delete(`/admin/users/${id}`)
 }
 
+export async function getUserLibraryAccess(userId: number): Promise<{ libraryIds: number[] }> {
+  const { data } = await apiClient.get<{ libraryIds: number[] }>(`/admin/users/${userId}/library-access`)
+  return data
+}
+
+export async function updateUserLibraryAccess(
+  userId: number,
+  libraryIds: number[],
+): Promise<{ libraryIds: number[] }> {
+  const { data } = await apiClient.put<{ libraryIds: number[] }>(`/admin/users/${userId}/library-access`, {
+    libraryIds,
+  })
+  return data
+}
+
 export async function regenerateOpdsApiKey(): Promise<{ apiKey: string; opdsUrl: string }> {
   const { data } = await apiClient.post<{ apiKey: string; opdsUrl: string }>('/auth/opds-key')
   return data
