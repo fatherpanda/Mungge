@@ -22,6 +22,7 @@ import com.fnthero.manhwacloud.ingest.IngestWorkerService;
 import com.fnthero.manhwacloud.security.AuthController;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.UserAuthCache;
+import com.fnthero.manhwacloud.security.UserPermissionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -83,6 +84,7 @@ public class AdminController {
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
     private final UserAuthCache userAuthCache;
+    private final UserPermissionService userPermissionService;
     private final JdbcTemplate jdbcTemplate;
 
     public AdminController(
@@ -100,6 +102,7 @@ public class AdminController {
             PasswordEncoder passwordEncoder,
             AppProperties appProperties,
             UserAuthCache userAuthCache,
+            UserPermissionService userPermissionService,
             JdbcTemplate jdbcTemplate
     ) {
         this.oauthService = oauthService;
@@ -116,6 +119,7 @@ public class AdminController {
         this.passwordEncoder = passwordEncoder;
         this.appProperties = appProperties;
         this.userAuthCache = userAuthCache;
+        this.userPermissionService = userPermissionService;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -536,6 +540,9 @@ public class AdminController {
         user.setRole(normalizeRole(request.role()));
         user.setMaxAgeRating(normalizeAgeRating(request.maxAgeRating()));
         UserEntity saved = userRepository.save(user);
+        if ("USER".equalsIgnoreCase(saved.getRole())) {
+            userPermissionService.grantDefaultPermissions(saved.getId());
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(AuthController.UserDto.from(saved));
     }
 
@@ -651,6 +658,21 @@ public class AdminController {
         return new UserLibraryAccessResponse(sortedIds);
     }
 
+    @GetMapping("/users/{id}/permissions")
+    public UserPermissionsResponse getUserPermissions(@PathVariable long id) {
+        return new UserPermissionsResponse(userPermissionService.getPermissionNames(id));
+    }
+
+    @PutMapping("/users/{id}/permissions")
+    @Transactional
+    public UserPermissionsResponse updateUserPermissions(
+            @PathVariable long id,
+            @RequestBody(required = false) UserPermissionsRequest request
+    ) {
+        List<String> requested = request != null ? request.permissions() : List.of();
+        return new UserPermissionsResponse(userPermissionService.replacePermissions(id, requested));
+    }
+
     private static String normalizeRole(String role) {
         if (role != null && "ADMIN".equalsIgnoreCase(role.trim())) {
             return "ADMIN";
@@ -688,6 +710,12 @@ public class AdminController {
     }
 
     public record UserLibraryAccessResponse(List<Long> libraryIds) {
+    }
+
+    public record UserPermissionsRequest(List<String> permissions) {
+    }
+
+    public record UserPermissionsResponse(List<String> permissions) {
     }
 
     @GetMapping("/filesystem/dirs")

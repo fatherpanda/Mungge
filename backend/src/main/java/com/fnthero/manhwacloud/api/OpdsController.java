@@ -7,11 +7,14 @@ import com.fnthero.manhwacloud.domain.LibraryEntity;
 import com.fnthero.manhwacloud.domain.LibraryRepository;
 import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
+import com.fnthero.manhwacloud.domain.UserEntity;
+import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.domain.UserRepository;
 import com.fnthero.manhwacloud.security.AuthController;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.security.ContentAccessService.AccessContext;
+import com.fnthero.manhwacloud.security.UserPermissionService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -46,17 +49,19 @@ public class OpdsController {
     private final ChapterRepository chapters;
     private final UserRepository users;
     private final ContentAccessService access;
+    private final UserPermissionService permissions;
     private final AppProperties properties;
     private final ChapterDownloadController downloads;
 
     public OpdsController(LibraryRepository libraries, SeriesRepository series, ChapterRepository chapters,
-            UserRepository users, ContentAccessService access, AppProperties properties,
-            ChapterDownloadController downloads) {
+            UserRepository users, ContentAccessService access, UserPermissionService permissions,
+            AppProperties properties, ChapterDownloadController downloads) {
         this.libraries = libraries;
         this.series = series;
         this.chapters = chapters;
         this.users = users;
         this.access = access;
+        this.permissions = permissions;
         this.properties = properties;
         this.downloads = downloads;
     }
@@ -106,7 +111,10 @@ public class OpdsController {
 
     @GetMapping("/chapters/{id}/download")
     public void download(@PathVariable String key, @PathVariable long id, HttpServletResponse response) throws IOException {
-        accessibleChapter(context(key), id);
+        UserEntity user = resolveUser(key);
+        permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
+        permissions.requirePermission(user, UserPermission.FILE_DOWNLOAD);
+        accessibleChapter(accessContext(user), id);
         downloads.write(id, response);
     }
 
@@ -121,13 +129,22 @@ public class OpdsController {
     }
 
     private AccessContext context(String key) {
+        UserEntity user = resolveUser(key);
+        permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
+        return accessContext(user);
+    }
+
+    private UserEntity resolveUser(String key) {
         if (!key.matches("[A-Za-z0-9_-]{32}")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key");
         }
         return users.findByApiKeyHash(AuthController.sha256Hex(key))
-                .map(user -> access.resolveContext(new AuthenticatedUser(
-                        user.getId(), user.getUsername(), user.getRole(), user.getMaxAgeRating())))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key"));
+    }
+
+    private AccessContext accessContext(UserEntity user) {
+        return access.resolveContext(new AuthenticatedUser(
+                user.getId(), user.getUsername(), user.getRole(), user.getMaxAgeRating()));
     }
 
     private SeriesEntity accessibleSeries(AccessContext context, long id) {

@@ -185,6 +185,10 @@ class CatalogAndChapterImportTest {
                 INSERT INTO users(username,password_hash,role,api_key_hash,max_age_rating)
                 VALUES('opds-restricted','unused','USER',?,'TEEN')
                 """, AuthController.sha256Hex(restrictedKey));
+        long restrictedUserId = jdbc.queryForObject(
+                "SELECT id FROM users WHERE username='opds-restricted'", Long.class);
+        jdbc.update("INSERT INTO user_permissions(user_id, permission) VALUES (?, 'OPDS_ACCESS')", restrictedUserId);
+        jdbc.update("INSERT INTO user_permissions(user_id, permission) VALUES (?, 'FILE_DOWNLOAD')", restrictedUserId);
         String restricted = "/opds/" + restrictedKey;
         mvc.perform(get(restricted + "/series/" + seriesId)).andExpect(status().isNotFound());
         mvc.perform(get(restricted + "/chapters/" + id + "/cover")).andExpect(status().isNotFound());
