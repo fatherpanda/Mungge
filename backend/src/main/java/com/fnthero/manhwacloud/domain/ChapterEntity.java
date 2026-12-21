@@ -75,6 +75,9 @@ public class ChapterEntity {
     @Column(name = "original_checksum", nullable = false)
     private String originalChecksum;
 
+    @Column(name = "koreader_hash")
+    private String koreaderHash;
+
     @Column(name = "is_cached", nullable = false)
     private boolean cached = false;
 

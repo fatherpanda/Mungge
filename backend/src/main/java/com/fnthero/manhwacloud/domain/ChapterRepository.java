@@ -8,6 +8,8 @@ public interface ChapterRepository extends JpaRepository<ChapterEntity, Long> {
     boolean existsByLibraryIdAndOriginalChecksum(Long libraryId, String originalChecksum);
     boolean existsByLibraryIdAndLocalPath(Long libraryId, String localPath);
     Optional<ChapterEntity> findByLibraryIdAndOriginalChecksum(Long libraryId, String originalChecksum);
+    Optional<ChapterEntity> findByKoreaderHash(String koreaderHash);
+    Optional<ChapterEntity> findFirstByOriginalChecksum(String originalChecksum);
     List<ChapterEntity> findByLibraryIdOrderByIdAsc(Long libraryId);
     List<ChapterEntity> findBySeriesIdOrderByChapterNumberAsc(Long seriesId);
     boolean existsByVolumeIdAndChapterNumber(Long volumeId, Double chapterNumber);
