@@ -529,6 +529,7 @@ public class AdminController {
     }
 
     @PostMapping("/users")
+    @Transactional
     public ResponseEntity<AuthController.UserDto> createUser(@Valid @RequestBody CreateUserRequest request) {
         String username = request.username().trim();
         if (userRepository.findByUsername(username).isPresent()) {
@@ -539,7 +540,9 @@ public class AdminController {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(normalizeRole(request.role()));
         user.setMaxAgeRating(normalizeAgeRating(request.maxAgeRating()));
+        user.setLibraryAccessMode(accessMode(request.libraryAccessMode()));
         UserEntity saved = userRepository.save(user);
+        replaceLibraries(saved.getId(), saved.getLibraryAccessMode(), request.libraryIds());
         if ("USER".equalsIgnoreCase(saved.getRole())) {
             userPermissionService.grantDefaultPermissions(saved.getId());
         }
@@ -614,16 +617,16 @@ public class AdminController {
     }
 
     @GetMapping("/users/{id}/library-access")
+    @Transactional(readOnly = true)
     public UserLibraryAccessResponse getUserLibraryAccess(@PathVariable long id) {
-        if (!userRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + id);
-        }
+        UserEntity user = userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + id));
         List<Long> libraryIds = jdbcTemplate.queryForList(
                 "SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id ASC",
                 Long.class,
                 id
         );
-        return new UserLibraryAccessResponse(libraryIds);
+        return new UserLibraryAccessResponse(user.getLibraryAccessMode(), libraryIds);
     }
 
     @PutMapping("/users/{id}/library-access")
@@ -635,9 +638,30 @@ public class AdminController {
         if (!userRepository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + id);
         }
+        if (request == null || request.mode() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose ALL or SELECTED");
+        }
+        String mode = accessMode(request.mode());
+        jdbcTemplate.update("UPDATE users SET library_access_mode = ? WHERE id = ?", mode, id);
+        List<Long> ids = replaceLibraries(id, mode, request.libraryIds());
+        userAuthCache.invalidate(id);
+        return new UserLibraryAccessResponse(mode, ids);
+    }
+
+    private static String accessMode(String mode) {
+        if (mode == null || "SELECTED".equals(mode)) {
+            return "SELECTED";
+        }
+        if ("ALL".equals(mode)) {
+            return mode;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose ALL or SELECTED");
+    }
+
+    private List<Long> replaceLibraries(long id, String mode, List<Long> ids) {
         Set<Long> distinctIds = new LinkedHashSet<>();
-        if (request != null && request.libraryIds() != null) {
-            for (Long libraryId : request.libraryIds()) {
+        if ("SELECTED".equals(mode) && ids != null) {
+            for (Long libraryId : ids) {
                 if (libraryId == null || !libraryRepository.existsById(libraryId)) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Library not found: " + libraryId);
                 }
@@ -654,8 +678,7 @@ public class AdminController {
                     libraryId
             );
         }
-        userAuthCache.invalidate(id);
-        return new UserLibraryAccessResponse(sortedIds);
+        return sortedIds;
     }
 
     @GetMapping("/users/{id}/permissions")
@@ -695,7 +718,9 @@ public class AdminController {
             @NotBlank String username,
             @NotBlank @Size(min = 6, max = 128) String password,
             String role,
-            String maxAgeRating
+            String maxAgeRating,
+            String libraryAccessMode,
+            List<Long> libraryIds
     ) {
     }
 
@@ -706,10 +731,10 @@ public class AdminController {
     ) {
     }
 
-    public record UserLibraryAccessRequest(List<Long> libraryIds) {
+    public record UserLibraryAccessRequest(String mode, List<Long> libraryIds) {
     }
 
-    public record UserLibraryAccessResponse(List<Long> libraryIds) {
+    public record UserLibraryAccessResponse(String mode, List<Long> libraryIds) {
     }
 
     public record UserPermissionsRequest(List<String> permissions) {

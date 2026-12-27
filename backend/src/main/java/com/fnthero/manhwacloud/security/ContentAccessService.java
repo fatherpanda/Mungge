@@ -18,11 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
  * Enforces common content access policies across controllers and services:
  * <ul>
  *   <li>ADMIN users bypass all library and age-rating restrictions.</li>
- *   <li>USER accounts are restricted by {@code max_age_rating} using the order
- *       {@code EVERYONE < TEEN < MATURE < ADULT}. {@code UNKNOWN} / null / blank series ratings are allowed.</li>
- *   <li>USER accounts with explicit rows in {@code user_library_access} may only access those libraries.
- *       If a user has NO rows in {@code user_library_access}, all libraries are allowed to maintain
- *       compatibility with existing behavior and tests.</li>
+ *   <li>SELECTED grants only the listed libraries. PENDING preserves legacy access until review.</li>
  * </ul>
  */
 @Service
@@ -157,15 +153,22 @@ public class ContentAccessService {
 
     private AccessContext buildUserContext(long userId, String maxAgeRating) {
         int maxRank = parseMaxAgeRank(maxAgeRating);
-        List<Long> rows = jdbcTemplate.queryForList(
-                "SELECT library_id FROM user_library_access WHERE user_id = ?",
-                Long.class,
-                userId
-        );
-        // If no explicit user_library_access rows exist for this user, allow all libraries
-        // to preserve backward compatibility with existing deployments and tests.
-        Set<Long> allowedLibraries = rows.isEmpty() ? Set.of() : Set.copyOf(new HashSet<>(rows));
-        return new AccessContext(false, maxRank, allowedLibraries);
+        return jdbcTemplate.query("""
+                SELECT u.library_access_mode, a.library_id FROM users u
+                LEFT JOIN user_library_access a ON a.user_id = u.id WHERE u.id = ?
+                """, rs -> {
+            Set<Long> ids = new HashSet<>();
+            boolean all = false;
+            while (rs.next()) {
+                String mode = rs.getString(1);
+                all = "ALL".equals(mode) || "PENDING".equals(mode);
+                long id = rs.getLong(2);
+                if (!rs.wasNull()) {
+                    ids.add(id);
+                }
+            }
+            return new AccessContext(false, maxRank, all, Set.copyOf(ids));
+        }, userId);
     }
 
     static int parseMaxAgeRank(String maxAgeRating) {
@@ -192,14 +195,15 @@ public class ContentAccessService {
     public record AccessContext(
             boolean admin,
             int maxAgeRank,
+            boolean allLibraries,
             Set<Long> allowedLibraryIds
     ) {
         public static AccessContext unrestricted() {
-            return new AccessContext(true, RANK_ADULT, Set.of());
+            return new AccessContext(true, RANK_ADULT, true, Set.of());
         }
 
         public boolean canAccessLibrary(Long libraryId) {
-            if (admin || allowedLibraryIds.isEmpty()) {
+            if (admin || allLibraries) {
                 return true;
             }
             return libraryId != null && allowedLibraryIds.contains(libraryId);

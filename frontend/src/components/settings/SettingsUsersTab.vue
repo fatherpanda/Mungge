@@ -17,7 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
-import type { AgeRating, Library, User, UserPermission, UserRole } from '@/types/models'
+import type { AgeRating, Library, LibraryAccessMode, User, UserPermission, UserRole } from '@/types/models'
 
 const USER_PERMISSIONS: UserPermission[] = [
   'FILE_DOWNLOAD',
@@ -36,6 +36,8 @@ const loading = ref(false)
 const submitting = ref(false)
 const loadingLibraryAccess = ref(false)
 const libraryAccessError = ref<string | null>(null)
+const reviewUsers = computed(() => users.value.filter(user => user.libraryAccessMode === 'PENDING'))
+const accessMode = ref<LibraryAccessMode>('SELECTED')
 const selectedLibraryIds = ref<number[]>([])
 const loadingPermissions = ref(false)
 const permissionsError = ref<string | null>(null)
@@ -98,6 +100,7 @@ function openCreateModal(): void {
   editingUser.value = null
   form.username = ''
   form.password = ''
+  accessMode.value = 'SELECTED'
   form.role = 'USER'
   form.maxAgeRating = 'ADULT'
   selectedLibraryIds.value = []
@@ -113,6 +116,7 @@ async function openEditModal(user: User): Promise<void> {
   editingUser.value = user
   form.username = user.username
   form.password = ''
+  accessMode.value = user.libraryAccessMode ?? 'SELECTED'
   form.role = user.role
   form.maxAgeRating = user.maxAgeRating
   selectedLibraryIds.value = []
@@ -127,6 +131,7 @@ async function openEditModal(user: User): Promise<void> {
     try {
       const access = await getUserLibraryAccess(user.id)
       if (editingUser.value?.id !== user.id) return
+      accessMode.value = access.mode
       selectedLibraryIds.value = [...access.libraryIds]
     } catch {
       if (editingUser.value?.id !== user.id) return
@@ -168,6 +173,7 @@ async function handleSubmit(): Promise<void> {
     return
   }
 
+  if (accessMode.value === 'PENDING') return
   submitting.value = true
   try {
     if (editingUser.value) {
@@ -177,7 +183,8 @@ async function handleSubmit(): Promise<void> {
         newPassword: passwordValue || undefined,
       })
       if (!loadingLibraryAccess.value && !libraryAccessError.value) {
-        await updateUserLibraryAccess(editingUser.value.id, selectedLibraryIds.value)
+        const access = await updateUserLibraryAccess(editingUser.value.id, accessMode.value, selectedLibraryIds.value)
+        updated.libraryAccessMode = access.mode
       }
       if (form.role !== 'ADMIN' && !loadingPermissions.value && !permissionsError.value) {
         await updateUserPermissions(editingUser.value.id, selectedPermissions.value)
@@ -187,6 +194,8 @@ async function handleSubmit(): Promise<void> {
     } else {
       const created = await createUser({
         username: form.username.trim(),
+        libraryAccessMode: accessMode.value,
+        libraryIds: selectedLibraryIds.value,
         password: form.password,
         role: form.role,
         maxAgeRating: form.maxAgeRating,
@@ -254,6 +263,13 @@ onMounted(() => {
           <AppIcon name="plus" :size="15" />
         </button>
       </div>
+    </div>
+
+    <div v-if="reviewUsers.length" class="rounded-[var(--radius-md)] bg-[var(--info-subtle)] p-3">
+      <p>{{ t('users.reviewAccess', { count: reviewUsers.length }) }}</p>
+      <button v-for="user in reviewUsers" :key="user.id" class="mr-3 underline" @click="openEditModal(user)">
+        {{ user.username }}
+      </button>
     </div>
 
     <div
@@ -450,7 +466,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <fieldset v-if="editingUser" class="space-y-2 border-t border-[var(--card-border)] pt-3">
+          <fieldset class="space-y-2 border-t border-[var(--card-border)] pt-3">
             <legend class="text-[var(--muted-foreground)]">{{ t('users.libraryAccess') }}</legend>
             <p v-if="loadingLibraryAccess" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
               {{ t('users.loadingLibraryAccess') }}
@@ -458,32 +474,40 @@ onMounted(() => {
             <p v-else-if="libraryAccessError" class="text-[var(--text-2xs)] text-[var(--danger-foreground)]">
               {{ libraryAccessError }}
             </p>
-            <p v-else-if="libraries.length === 0" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-              {{ t('users.noLibrariesAvailable') }}
-            </p>
             <template v-else>
-              <div class="max-h-36 overflow-y-auto space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] p-2">
-                <label
-                  v-for="lib in libraries"
-                  :key="lib.id"
-                  class="flex items-center gap-2 cursor-pointer select-none"
-                >
-                  <input
-                    v-model="selectedLibraryIds"
-                    type="checkbox"
-                    :value="lib.id"
-                    class="rounded border-[var(--border)]"
-                  />
-                  <span class="truncate">{{ lib.name }}</span>
-                </label>
-              </div>
-              <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
-                {{
-                  selectedLibraryIds.length === 0
-                    ? t('users.allLibrariesAllowed')
-                    : t('users.selectedLibrariesCount', { count: selectedLibraryIds.length })
-                }}
+              <p v-if="form.role === 'ADMIN'">{{ t('users.adminAccess') }}</p>
+              <select v-model="accessMode" :aria-label="t('users.libraryAccess')" class="w-full h-8 px-2 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)]">
+                <option disabled value="PENDING">{{ t('users.pendingAccess') }}</option>
+                <option value="SELECTED">{{ t('users.selectedAccess') }}</option>
+                <option value="ALL">{{ t('users.allLibrariesAllowed') }}</option>
+              </select>
+              <p v-if="accessMode === 'SELECTED' && libraries.length === 0" class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+                {{ t('users.noLibrariesAvailable') }}
               </p>
+              <template v-else-if="accessMode === 'SELECTED'">
+                <div class="max-h-36 overflow-y-auto space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] p-2">
+                  <label
+                    v-for="lib in libraries"
+                    :key="lib.id"
+                    class="flex items-center gap-2 cursor-pointer select-none"
+                  >
+                    <input
+                      v-model="selectedLibraryIds"
+                      type="checkbox"
+                      :value="lib.id"
+                      class="rounded border-[var(--border)]"
+                    />
+                    <span class="truncate">{{ lib.name }}</span>
+                  </label>
+                </div>
+                <p class="text-[var(--text-2xs)] text-[var(--muted-foreground)]">
+                  {{
+                    selectedLibraryIds.length === 0
+                      ? t('users.noneAllowed')
+                      : t('users.selectedLibrariesCount', { count: selectedLibraryIds.length })
+                  }}
+                </p>
+              </template>
             </template>
           </fieldset>
 
@@ -543,7 +567,7 @@ onMounted(() => {
             </button>
             <button
               type="submit"
-              :disabled="submitting || loadingLibraryAccess || loadingPermissions"
+              :disabled="submitting || loadingLibraryAccess || loadingPermissions || accessMode === 'PENDING'"
               class="px-4 py-1.5 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] font-semibold disabled:opacity-50"
             >
               {{ submitting ? t('common.saving') : t('common.save') }}

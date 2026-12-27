@@ -176,7 +176,7 @@ class P0SecurityAndLockFixTest {
                         .cookie(adminAuth, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"libraryIds\":[" + allowedLib.getId() + "]}"))
+                        .content("{\"mode\":\"SELECTED\",\"libraryIds\":[" + allowedLib.getId() + "]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.libraryIds[0]").value(allowedLib.getId()));
 
@@ -315,7 +315,7 @@ class P0SecurityAndLockFixTest {
                         .cookie(adminAuth, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"libraryIds\":[" + lib2.getId() + "," + lib1.getId() + "," + lib1.getId() + "]}"))
+                        .content("{\"mode\":\"SELECTED\",\"libraryIds\":[" + lib2.getId() + "," + lib1.getId() + "," + lib1.getId() + "]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.libraryIds", hasSize(2)))
                 .andExpect(jsonPath("$.libraryIds[0]").value(lib1.getId()))
@@ -325,7 +325,7 @@ class P0SecurityAndLockFixTest {
                         .cookie(adminAuth, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"libraryIds\":[999999]}"))
+                        .content("{\"mode\":\"SELECTED\",\"libraryIds\":[999999]}"))
                 .andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/admin/users/999999/library-access").cookie(adminAuth))
@@ -335,14 +335,14 @@ class P0SecurityAndLockFixTest {
                         .cookie(userAuth, userXsrf)
                         .header("X-XSRF-TOKEN", userXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"libraryIds\":[]}"))
+                        .content("{\"mode\":\"SELECTED\",\"libraryIds\":[]}"))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/api/admin/users/{id}/library-access", normalUser.getId())
                         .cookie(adminAuth, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"libraryIds\":[]}"))
+                        .content("{\"mode\":\"SELECTED\",\"libraryIds\":[]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.libraryIds", hasSize(0)));
     }

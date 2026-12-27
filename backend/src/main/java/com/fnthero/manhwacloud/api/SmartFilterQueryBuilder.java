@@ -211,7 +211,9 @@ public class SmartFilterQueryBuilder {
             SmartFilterCriteria criteria
     ) {
         if (access != null && !access.admin()) {
-            if (access.allowedLibraryIds() != null && !access.allowedLibraryIds().isEmpty()) {
+            if (!access.allLibraries() && access.allowedLibraryIds().isEmpty()) {
+                where.append(" AND 1 = 0");
+            } else if (!access.allLibraries()) {
                 where.append(" AND s.library_id IN (:allowedLibraryIds)");
                 params.addValue("allowedLibraryIds", access.allowedLibraryIds());
             }

@@ -322,6 +322,7 @@ public class AuthController {
             String username,
             String role,
             String maxAgeRating,
+            String libraryAccessMode,
             boolean hasApiKey,
             String defaultLibraryView
     ) {
@@ -331,6 +332,7 @@ public class AuthController {
                     entity.getUsername(),
                     entity.getRole(),
                     entity.getMaxAgeRating(),
+                    entity.getLibraryAccessMode(),
                     entity.getApiKeyHash() != null && !entity.getApiKeyHash().isBlank(),
                     entity.getDefaultLibraryView()
             );

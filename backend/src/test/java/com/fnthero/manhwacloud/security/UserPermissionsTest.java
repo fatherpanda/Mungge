@@ -140,7 +140,7 @@ class UserPermissionsTest {
                         .cookie(adminCookie, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"rbacuser\",\"password\":\"userpass123\",\"role\":\"USER\"}"))
+                        .content("{\"username\":\"rbacuser\",\"password\":\"userpass123\",\"role\":\"USER\",\"libraryAccessMode\":\"ALL\"}"))
                 .andExpect(status().isCreated())
                 .andReturn();
         userId = objectMapper.readTree(createUserResult.getResponse().getContentAsString()).path("id").asLong();
@@ -252,6 +252,12 @@ class UserPermissionsTest {
                 .load()
                 .migrate();
 
+        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+             Statement statement = conn.createStatement();
+             ResultSet rows = statement.executeQuery("SELECT library_access_mode FROM users WHERE id = " + legacyUserId)) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(1)).isEqualTo("PENDING");
+        }
         List<String> granted = new ArrayList<>();
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(

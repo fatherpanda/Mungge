@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -50,6 +51,9 @@ class ReaderSettingsResolverTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private LibraryRepository libraryRepository;
@@ -94,6 +98,7 @@ class ReaderSettingsResolverTest {
         chapter = chapterRepository.save(chapter);
 
         long userMe = 42L;
+        jdbc.update("INSERT INTO users(id, username, password_hash, library_access_mode) VALUES (?, 'reader', 'unused', 'ALL')", userMe);
         long userOther = 99L;
 
         assertThat(resolver.resolveForChapter(chapter.getId(), userMe).settings().webtoonSideMargin()).isZero();

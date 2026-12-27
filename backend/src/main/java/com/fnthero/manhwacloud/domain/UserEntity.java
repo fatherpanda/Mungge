@@ -42,6 +42,9 @@ public class UserEntity {
     @Column(name = "max_age_rating", nullable = false)
     private String maxAgeRating = "ADULT";
 
+    @Column(name = "library_access_mode", nullable = false, updatable = false)
+    private String libraryAccessMode = "SELECTED";
+
     // Updated independently of account and credential changes by UserRepository.
     @Column(name = "default_library_view", nullable = false, updatable = false)
     private String defaultLibraryView = "grid";

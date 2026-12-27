@@ -141,7 +141,7 @@ class MihonCompatApiTest {
                         .cookie(adminCookie, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"mihonuser\",\"password\":\"userpass123\",\"role\":\"USER\",\"maxAgeRating\":\"TEEN\"}"))
+                        .content("{\"username\":\"mihonuser\",\"password\":\"userpass123\",\"role\":\"USER\",\"libraryAccessMode\":\"ALL\",\"maxAgeRating\":\"TEEN\"}"))
                 .andExpect(status().isCreated())
                 .andReturn();
         userId = objectMapper.readTree(createUser.getResponse().getContentAsString()).path("id").asLong();

@@ -225,7 +225,7 @@ class SmartFilterSqlQueryTest {
 
         // Verify SQL count & page queries directly enforce user_library_access + maxAgeRating
         ContentAccessService.AccessContext restrictedAccess =
-                new ContentAccessService.AccessContext(false, 1, Set.of(libA.getId()));
+                new ContentAccessService.AccessContext(false, 1, false, Set.of(libA.getId()));
         assertThat(queryBuilder.countSeries(reader.getId(), restrictedAccess, SmartFilterCriteria.empty()))
                 .isEqualTo(2L);
 
@@ -238,7 +238,7 @@ class SmartFilterSqlQueryTest {
 
         // Restricting maxAgeRating to EVERYONE excludes TEEN (s2)
         ContentAccessService.AccessContext everyoneAccess =
-                new ContentAccessService.AccessContext(false, 0, Set.of(libA.getId()));
+                new ContentAccessService.AccessContext(false, 0, false, Set.of(libA.getId()));
         List<SeriesEntity> everyonePage = queryBuilder.findSeriesPage(
                 reader.getId(), everyoneAccess, SmartFilterCriteria.empty(), 10, 0
         );

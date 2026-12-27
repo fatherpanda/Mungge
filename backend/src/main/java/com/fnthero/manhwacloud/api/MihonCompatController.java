@@ -118,7 +118,7 @@ public class MihonCompatController {
                 String.valueOf(user.getId()),
                 user.getUsername(),
                 roles,
-                context.admin() || context.allowedLibraryIds().isEmpty()
+                context.allLibraries()
         );
     }
 

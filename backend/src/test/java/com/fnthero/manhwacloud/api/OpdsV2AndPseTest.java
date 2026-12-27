@@ -286,8 +286,8 @@ class OpdsV2AndPseTest {
 
     private long insertUser(String username, String rawKey, String maxAgeRating, String... perms) {
         jdbc.update("""
-                INSERT INTO users(username, password_hash, role, api_key_hash, max_age_rating)
-                VALUES (?, 'unused', 'USER', ?, ?)
+                INSERT INTO users(username, password_hash, role, api_key_hash, max_age_rating, library_access_mode)
+                VALUES (?, 'unused', 'USER', ?, ?, 'ALL')
                 """, username, AuthController.sha256Hex(rawKey), maxAgeRating);
         long userId = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Long.class, username);
         for (String perm : perms) {

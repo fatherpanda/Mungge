@@ -182,8 +182,8 @@ class CatalogAndChapterImportTest {
         jdbc.update("UPDATE series SET age_rating='ADULT' WHERE id=?", seriesId);
         String restrictedKey = "B".repeat(32);
         jdbc.update("""
-                INSERT INTO users(username,password_hash,role,api_key_hash,max_age_rating)
-                VALUES('opds-restricted','unused','USER',?,'TEEN')
+                INSERT INTO users(username,password_hash,role,api_key_hash,max_age_rating,library_access_mode)
+                VALUES('opds-restricted','unused','USER',?,'TEEN','ALL')
                 """, AuthController.sha256Hex(restrictedKey));
         long restrictedUserId = jdbc.queryForObject(
                 "SELECT id FROM users WHERE username='opds-restricted'", Long.class);

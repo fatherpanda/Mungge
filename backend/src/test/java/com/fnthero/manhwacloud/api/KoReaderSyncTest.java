@@ -132,7 +132,7 @@ class KoReaderSyncTest {
                         .cookie(adminCookie, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"kouser\",\"password\":\"userpass123\",\"role\":\"USER\",\"maxAgeRating\":\"TEEN\"}"))
+                        .content("{\"username\":\"kouser\",\"password\":\"userpass123\",\"role\":\"USER\",\"libraryAccessMode\":\"ALL\",\"maxAgeRating\":\"TEEN\"}"))
                 .andExpect(status().isCreated())
                 .andReturn();
         userId = objectMapper.readTree(createUserResult.getResponse().getContentAsString()).path("id").asLong();

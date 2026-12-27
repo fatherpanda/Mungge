@@ -256,6 +256,33 @@ class P0SecurityAndAccessTest {
     }
 
     @Test
+    void emptySelectionStaysClosedAfterDeletionAndLegacyAccessRequiresReview() throws Exception {
+        LibraryEntity selected = createLibrary("Selected");
+        LibraryEntity other = createLibrary("Other");
+        createSeries(other.getId(), "Hidden", "EVERYONE");
+        long id = createUser("scoped", "pass1234", "USER", "ADULT");
+        Cookie cookie = login("scoped", "pass1234").authCookie();
+        String url = "/api/admin/users/" + id + "/library-access";
+        mockMvc.perform(get("/api/libraries").cookie(cookie)).andExpect(jsonPath("$", hasSize(0)));
+        mockMvc.perform(get("/api/series").cookie(cookie)).andExpect(jsonPath("$", hasSize(0)));
+        mockMvc.perform(put(url).cookie(adminCookie, adminXsrf).header("X-XSRF-TOKEN", adminXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("mode", "SELECTED", "libraryIds", List.of(selected.getId())))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/libraries").cookie(cookie)).andExpect(jsonPath("$[0].id").value(selected.getId()));
+        libraryRepository.deleteById(selected.getId());
+        mockMvc.perform(get("/api/libraries").cookie(cookie)).andExpect(jsonPath("$", hasSize(0)));
+        jdbcTemplate.update("UPDATE users SET library_access_mode = 'PENDING' WHERE id = ?", id);
+        mockMvc.perform(get(url).cookie(adminCookie)).andExpect(jsonPath("$.mode").value("PENDING"));
+        mockMvc.perform(get("/api/libraries").cookie(cookie)).andExpect(jsonPath("$", hasSize(1)));
+        mockMvc.perform(put(url).cookie(adminCookie, adminXsrf).header("X-XSRF-TOKEN", adminXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"ALL\"}"))
+                .andExpect(jsonPath("$.mode").value("ALL"));
+        createLibrary("Future");
+        mockMvc.perform(get("/api/libraries").cookie(cookie)).andExpect(jsonPath("$", hasSize(2)));
+    }
+
+    @Test
     void ageRatingAndLibraryAccessEnforcedAcrossApis() throws Exception {
         LibraryEntity libA = createLibrary("허용 라이브러리 A");
         libA.setWatchPath("/private/books");

@@ -166,8 +166,11 @@ class ManhwaCloudApplicationTests {
         assertThat(ingestWorkerService.ingestFile(library.getId(), cbz).getStatus()).isEqualTo("DONE");
         long chapterId = chapterRepository.findByLibraryIdOrderByIdAsc(library.getId()).getFirst().getId();
         String pages = "/api/chapters/" + chapterId + "/pages";
+        jdbcTemplate.update("INSERT INTO users(username, password_hash, library_access_mode) VALUES ('preview', 'unused', 'ALL')");
+        long readerId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'preview'", Long.class);
+        jdbcTemplate.update("INSERT INTO user_permissions VALUES (?, 'PAGE_STREAMING')", readerId);
         var readerAuth = authentication(new UsernamePasswordAuthenticationToken(
-                new AuthenticatedUser(1L, "reader", "USER", "ADULT"),
+                new AuthenticatedUser(readerId, "preview", "USER", "ADULT"),
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER"))
         ));

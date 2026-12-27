@@ -151,7 +151,10 @@ export interface ReadingProgress {
   revision?: number | null
 }
 
+export type LibraryAccessMode = 'ALL' | 'SELECTED' | 'PENDING'
+
 export interface User {
+  libraryAccessMode?: LibraryAccessMode
   id: number
   username: string
   role: UserRole
