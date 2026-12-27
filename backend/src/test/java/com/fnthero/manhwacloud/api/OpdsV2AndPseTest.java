@@ -274,9 +274,12 @@ class OpdsV2AndPseTest {
     void webPagePermissionAndMaskedAccessPaths() throws Exception {
         Cookie auth = new Cookie("MANHWA_AUTH", tokens.createToken(users.findById(fullUserId).orElseThrow()));
         String page = "/api/chapters/" + publicChapterId + "/pages/1";
+        String thumbnail = page + "/thumbnail";
         mvc.perform(get(page).cookie(auth)).andExpect(status().isOk()).andExpect(content().bytes(page1Bytes));
+        mvc.perform(get(thumbnail).cookie(auth)).andExpect(status().isOk());
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ? AND permission = 'PAGE_STREAMING'", fullUserId);
         mvc.perform(get(page).cookie(auth)).andExpect(status().isForbidden());
+        mvc.perform(get(thumbnail).cookie(auth)).andExpect(status().isForbidden());
         for (String base : new String[]{"/opds/", "/opds/v2/"}) {
             var request = mvc.perform(get(base + fullKey + "/libraries/1")).andReturn().getRequest();
             assertThat(request.getAttribute("safeRequestPath")).isEqualTo(base + "***/libraries/1");

@@ -277,6 +277,7 @@ public class ChapterController {
             @RequestParam(required = false) Long version,
             Authentication authentication
     ) {
+        permissions.requirePermission(authentication, UserPermission.PAGE_STREAMING);
         ChapterEntity chapter = contentAccessService.requireAccessibleChapter(authentication, id);
         assertContentVersion(chapter, version);
         ChapterPageEntity page = chapterPageRepository.findByChapterIdAndPageNumber(id, pageNum)
