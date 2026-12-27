@@ -4,8 +4,12 @@ import App from './App.vue'
 import router from './router'
 import { setUnauthorizedHandler } from './api/client'
 import { useAuthStore } from './stores/auth'
+import { initPwaInstallListeners, registerServiceWorker } from './composables/usePwaInstall'
 import { i18n } from './i18n'
 import './styles/main.css'
+
+initPwaInstallListeners()
+registerServiceWorker()
 
 const app = createApp(App)
 const pinia = createPinia()

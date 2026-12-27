@@ -39,6 +39,26 @@ export interface UseReaderSettingsOptions {
   onError?: (message: string) => void
 }
 
+export const READER_DEVICE_STORAGE_KEY = 'manhwa-cloud-reader-device'
+
+export function readSavedReaderDevice(): ReaderDeviceKey {
+  try {
+    const saved = localStorage.getItem(READER_DEVICE_STORAGE_KEY)
+    if (saved === 'PHONE' || saved === 'TABLET' || saved === 'PC') return saved
+  } catch {
+    // A browser may disable local storage.
+  }
+  return 'DEFAULT'
+}
+
+export function writeSavedReaderDevice(key: ReaderDeviceKey): void {
+  try {
+    localStorage.setItem(READER_DEVICE_STORAGE_KEY, key)
+  } catch {
+    // The selection still applies for this reader session.
+  }
+}
+
 /**
  * 다단계 상속(LIBRARY -> SERIES -> CHAPTER) 만화 뷰어 설정 관리 Composable.
  * - `firstPageSingle`은 기본 저장 대상을 `CHAPTER`(이 권에만 저장)로 지정합니다.
@@ -59,26 +79,15 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   const saveAsPublic = ref(false)
   const lastError = ref<string | null>(null)
   let loadRequestSeq = 0
-  const deviceKey = ref<ReaderDeviceKey>('DEFAULT')
+  const deviceKey = ref<ReaderDeviceKey>(readSavedReaderDevice())
 
   function setSaveAsPublic(value: boolean): void {
     saveAsPublic.value = Boolean(options.isAdmin?.value) && value
   }
-  const profileStorageKey = 'manhwa-cloud-reader-device'
-  try {
-    const saved = localStorage.getItem(profileStorageKey)
-    if (saved === 'PHONE' || saved === 'TABLET' || saved === 'PC') deviceKey.value = saved
-  } catch {
-    // A browser may disable local storage.
-  }
 
   async function selectDevice(key: ReaderDeviceKey): Promise<void> {
     deviceKey.value = key
-    try {
-      localStorage.setItem(profileStorageKey, key)
-    } catch {
-      // The selection still applies for this reader session.
-    }
+    writeSavedReaderDevice(key)
     if (options.chapterId.value !== null) await loadResolvedSettings(options.chapterId.value)
   }
 

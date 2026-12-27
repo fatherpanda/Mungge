@@ -12,6 +12,9 @@ import { useReaderSettings } from '@/composables/useReaderSettings'
 import { useReaderNavigation } from '@/composables/useReaderNavigation'
 import { useReaderPreload } from '@/composables/useReaderPreload'
 import { useReaderInput, type StageZone } from '@/composables/useReaderInput'
+import { useFullscreen } from '@/composables/useFullscreen'
+import { usePwaInstall } from '@/composables/usePwaInstall'
+import { getAppThemeColor, setThemeColorMeta } from '@/utils/themeColor'
 import { useChapterDownloadPolling } from '@/composables/useChapterDownloadPolling'
 import { useWebtoonPosition } from '@/composables/useWebtoonPosition'
 import {
@@ -45,6 +48,27 @@ const router = useRouter()
 const authStore = useAuthStore()
 const readerStore = useReaderStore()
 const isAdmin = computed(() => authStore.isAdmin)
+const {
+  isFullscreen,
+  isSupported: fullscreenSupported,
+  toggleFullscreen,
+} = useFullscreen()
+const { isStandalone: isStandaloneApp } = usePwaInstall()
+
+async function handleToggleFullscreen(): Promise<void> {
+  if (!fullscreenSupported.value) {
+    showToast(
+      isStandaloneApp.value
+        ? t('reader.fullscreenAlreadyStandalone')
+        : t('reader.fullscreenUnsupported'),
+    )
+    return
+  }
+  const ok = await toggleFullscreen()
+  if (!ok) {
+    showToast(t('reader.fullscreenFailed'))
+  }
+}
 
 const toastMessage = ref<string | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -809,6 +833,7 @@ const { handleStageZone } = useReaderInput({
     readerStore.chapterDrawerOpen = false
   },
   onExitReader: () => handleExitReader(),
+  onToggleFullscreen: () => void handleToggleFullscreen(),
 })
 
 function clearPrefetchHideTimer(): void {
@@ -1609,6 +1634,14 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => settings.value.backgroundTheme,
+  (backgroundTheme) => {
+    setThemeColorMeta(backgroundTheme)
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   window.addEventListener('pagehide', saveProgressOnPageHide)
   window.addEventListener('resize', syncPagedPanScrollable)
@@ -1640,6 +1673,7 @@ onUnmounted(() => {
   clearPrefetchHideTimer()
   chapterDownloadPolling.stop()
   prefetchPolling.stop()
+  setThemeColorMeta(getAppThemeColor())
   readerStore.reset()
 })
 </script>
@@ -1665,7 +1699,7 @@ onUnmounted(() => {
     <!-- Top Toolbar (Absolute Overlay for True Fullscreen when hidden) -->
     <header
       :inert="!readerStore.chromeVisible"
-      class="absolute top-0 inset-x-0 z-20 bg-[var(--reader-chrome-bg)] border-b border-[var(--reader-chrome-border)] px-3 sm:px-4 pt-[env(safe-area-inset-top)] min-h-[calc(var(--reader-topbar-height)+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3 text-[var(--text-xs)] transition-opacity duration-[var(--duration-normal)]"
+      class="absolute top-0 inset-x-0 z-20 bg-[var(--reader-chrome-bg)] border-b border-[var(--reader-chrome-border)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] min-h-[calc(var(--reader-topbar-height)+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3 text-[var(--text-xs)] transition-opacity duration-[var(--duration-normal)]"
       :class="readerStore.chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'"
       @mouseenter="handleChromeMouseEnter"
       @mouseleave="handleChromeMouseLeave"
@@ -1725,6 +1759,16 @@ onUnmounted(() => {
           @click="handleSetCover"
         >
           <AppIcon name="image" :size="15" />
+        </button>
+        <button
+          type="button"
+          class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center"
+          :title="isFullscreen ? t('reader.exitFullscreen') : t('reader.enterFullscreen')"
+          :aria-label="isFullscreen ? t('reader.exitFullscreen') : t('reader.enterFullscreen')"
+          :aria-pressed="isFullscreen"
+          @click="handleToggleFullscreen"
+        >
+          <AppIcon :name="isFullscreen ? 'minimize' : 'maximize'" :size="15" />
         </button>
         <button
           type="button"
@@ -2125,7 +2169,7 @@ onUnmounted(() => {
         </div>
       </Transition>
 
-      <div class="flex min-h-[var(--reader-bottombar-height)] items-center gap-2 px-3 py-1 sm:py-0 sm:gap-3 sm:px-4">
+      <div class="flex min-h-[var(--reader-bottombar-height)] items-center gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] py-1 sm:py-0 sm:gap-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]">
         <button
           type="button"
           :disabled="!readerStore.prevChapter"

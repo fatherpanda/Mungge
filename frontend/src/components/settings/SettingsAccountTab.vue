@@ -7,6 +7,7 @@ import { changePassword } from '@/api/auth'
 import { extractApiErrorMessage } from '@/utils/error'
 import { useAuthStore } from '@/stores/auth'
 import AppIcon from '@/components/AppIcon.vue'
+import SettingsAppCard from '@/components/settings/SettingsAppCard.vue'
 
 const authStore = useAuthStore()
 
@@ -154,6 +155,9 @@ async function handleRegenerateKey(): Promise<void> {
         </p>
       </form>
     </div>
+
+    <!-- App Installation & Display Settings -->
+    <SettingsAppCard />
 
     <!-- Password Change -->
     <div class="p-4 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3">

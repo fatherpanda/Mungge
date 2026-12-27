@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted, type Ref } from 'vue'
+import { exitFullscreen, isDocumentFullscreen, toggleFullscreen } from '@/composables/useFullscreen'
 
 export type StageZone = 'left' | 'center' | 'right'
 
@@ -36,12 +37,7 @@ export function useReaderInput(options: UseReaderInputOptions) {
       options.onToggleFullscreen()
       return
     }
-    if (typeof document === 'undefined') return
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {})
-    } else {
-      void document.documentElement.requestFullscreen?.().catch(() => {})
-    }
+    void toggleFullscreen()
   }
 
   function handleKeydown(event: KeyboardEvent): void {
@@ -49,6 +45,14 @@ export function useReaderInput(options: UseReaderInputOptions) {
 
     if (event.key === 'Escape') {
       event.preventDefault()
+      if (isDocumentFullscreen()) {
+        if (options.onToggleFullscreen) {
+          options.onToggleFullscreen()
+        } else {
+          void exitFullscreen()
+        }
+        return
+      }
       if (options.isPopupOpen.value) {
         options.onClosePopup()
         return

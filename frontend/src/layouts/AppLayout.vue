@@ -8,6 +8,8 @@ import { useLibraryStore } from '@/stores/library'
 import AppIcon from '@/components/AppIcon.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
+import { useFullscreen } from '@/composables/useFullscreen'
+import { APP_DARK_THEME_COLOR, APP_LIGHT_THEME_COLOR, setThemeColorMeta } from '@/utils/themeColor'
 
 const THEME_STORAGE_KEY = 'manhwa-cloud-theme'
 const SIDEBAR_STORAGE_KEY = 'manhwa-cloud-sidebar-collapsed'
@@ -20,6 +22,11 @@ const libraryStore = useLibraryStore()
 const mobileMenuOpen = ref(false)
 const mobileDrawerRef = ref<HTMLElement | null>(null)
 const isLightTheme = ref(false)
+const {
+  isFullscreen,
+  isSupported: fullscreenSupported,
+  toggleFullscreen,
+} = useFullscreen()
 
 useModalFocusTrap({
   containerRef: mobileDrawerRef,
@@ -42,6 +49,7 @@ function applyTheme(light: boolean): void {
     } else {
       document.documentElement.removeAttribute('data-theme')
     }
+    setThemeColorMeta(light ? APP_LIGHT_THEME_COLOR : APP_DARK_THEME_COLOR)
   }
   try {
     localStorage.setItem(THEME_STORAGE_KEY, light ? 'light' : 'dark')
@@ -158,7 +166,7 @@ onUnmounted(() => {
 
     <!-- Top Header -->
     <header
-      class="sticky top-0 z-[var(--z-header)] h-[var(--header-height)] px-4 flex items-center justify-between gap-3 bg-[var(--sidebar)] border-b border-[var(--border)]"
+      class="sticky top-0 z-[var(--z-header)] pt-[env(safe-area-inset-top)] min-h-[calc(var(--header-height)+env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] flex items-center justify-between gap-3 bg-[var(--sidebar)] border-b border-[var(--border)]"
     >
       <div class="flex items-center gap-3 min-w-0 flex-1">
         <button
@@ -221,6 +229,18 @@ onUnmounted(() => {
           </svg>
           <span class="hidden sm:inline">{{ t('common.settings') }}</span>
         </RouterLink>
+
+        <button
+          v-if="fullscreenSupported"
+          type="button"
+          class="w-11 h-11 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center"
+          :title="isFullscreen ? t('navigation.exitFullscreen') : t('navigation.enterFullscreen')"
+          :aria-label="isFullscreen ? t('navigation.exitFullscreen') : t('navigation.enterFullscreen')"
+          :aria-pressed="isFullscreen"
+          @click="toggleFullscreen"
+        >
+          <AppIcon :name="isFullscreen ? 'minimize' : 'maximize'" :size="15" />
+        </button>
 
         <button
           type="button"
@@ -563,7 +583,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Main Content -->
-      <main id="main-content" tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 max-w-[1920px] mx-auto w-full">
+      <main id="main-content" tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-[1920px] mx-auto w-full">
         <RouterView />
       </main>
     </div>
