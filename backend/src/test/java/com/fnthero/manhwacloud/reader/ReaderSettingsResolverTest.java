@@ -157,6 +157,7 @@ class ReaderSettingsResolverTest {
         assertThat(forMe.sources().fitMode()).isEqualTo("SERIES");
 
         assertThat(forMe.settings().firstPageSingle()).isFalse();
+        assertThat(resolver.firstPages(List.of(chapter), userMe)).containsEntry(chapter.getId(), false);
         assertThat(forMe.sources().firstPageSingle()).isEqualTo("CHAPTER");
 
         assertThat(forMe.settings().pageSize()).isEqualTo(1);

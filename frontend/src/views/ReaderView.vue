@@ -11,6 +11,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import { useReaderSettings } from '@/composables/useReaderSettings'
 import { useReaderNavigation } from '@/composables/useReaderNavigation'
 import { useReaderPreload } from '@/composables/useReaderPreload'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useReaderInput, type StageZone } from '@/composables/useReaderInput'
 import { useFullscreen } from '@/composables/useFullscreen'
 import { usePwaInstall } from '@/composables/usePwaInstall'
@@ -34,6 +35,7 @@ import {
   getBookmarks,
   getChapterDownloadStatus,
   getChapterPageImageUrl,
+  getChapterPageThumbnailUrl,
   getChapterPages,
   prefetchChapter,
   upsertBookmark,
@@ -109,6 +111,29 @@ const routeChapterId = computed<number | null>(() => {
 })
 const chapterId = computed(() => readerStore.currentChapter?.id ?? routeChapterId.value)
 
+const helpOpen = ref(false)
+const helpRef = ref<HTMLElement | null>(null)
+const jumpInput = ref<HTMLInputElement | null>(null)
+const enteringPage = ref(false)
+const shortcuts = [
+  ['← / →', 'reader.sideKeys'],
+  ['↑ / ↓', 'reader.verticalKeys'],
+  ['⇧ Space / Space', 'reader.verticalKeys'],
+  ['Home / End', 'reader.edgeKeys'],
+  ['[ / ]', 'reader.chapterKeys'],
+  ['B', 'reader.toggleBookmark'],
+  ['S', 'reader.displaySettings'],
+  ['C', 'chapterDrawer.chapterList'],
+  ['F', 'reader.enterFullscreen'],
+  ['Enter', 'reader.toggleToolbar'],
+  ['?', 'reader.shortcuts'],
+  ['Esc', 'reader.closeOrExit'],
+] as const
+useModalFocusTrap({
+  containerRef: helpRef,
+  isOpen: helpOpen,
+  onEscape: () => { helpOpen.value = false },
+})
 const sliderDraft = ref<number | null>(null)
 const sliderPage = computed(() => sliderDraft.value ?? readerStore.currentPage)
 const thumbnailStripOpen = ref(false)
@@ -166,6 +191,7 @@ const resumePromptPercent = ref(100)
 let resumePromptTimer: ReturnType<typeof setInterval> | null = null
 
 const chapterBookmarks = ref<PageBookmark[]>([])
+const bookmarkedPages = computed(() => new Set(chapterBookmarks.value.map(item => item.pageNumber)))
 const currentPageBookmark = computed(
   () => chapterBookmarks.value.find((b) => b.pageNumber === readerStore.currentPage) ?? null,
 )
@@ -315,7 +341,7 @@ async function handleToggleBookmark(): Promise<void> {
 }
 
 const isReaderActive = ref(true)
-const isPopupOpen = computed(() => readerStore.settingsPopupOpen || thumbnailStripOpen.value)
+const isPopupOpen = computed(() => readerStore.settingsPopupOpen || thumbnailStripOpen.value || helpOpen.value || enteringPage.value)
 const isDrawerOpen = computed(() => readerStore.chapterDrawerOpen)
 
 function showToast(message: string): void {
@@ -441,6 +467,10 @@ watch(() => readerStore.settingsPopupOpen, (open) => {
 
 async function saveSettings(): Promise<void> {
   if (await savePreview()) {
+    const chapter = readerStore.seriesChapters.find(item => item.id === chapterId.value)
+    if (chapter) chapter.firstPageSingle = settings.value.firstPageSingle
+    const item = readerStore.readingListDetail?.items.find(item => item.chapter.id === chapterId.value)
+    if (item) item.chapter.firstPageSingle = settings.value.firstPageSingle
     readerStore.settingsPopupOpen = false
     showToast(t('readerSettings.saved'))
   }
@@ -815,6 +845,15 @@ const { handleStageZone } = useReaderInput({
   isActive: isReaderActive,
   isPopupOpen,
   isDrawerOpen,
+  onJump: end => jumpToPage(end ? readerStore.totalPages : 1),
+  onChapter: next => {
+    const chapter = next ? readerStore.nextChapter : readerStore.prevChapter
+    if (chapter) void moveToChapter(chapter)
+  },
+  onBookmark: () => void handleToggleBookmark(),
+  onSettings: () => { readerStore.settingsPopupOpen = true },
+  onContents: () => { readerStore.chapterDrawerOpen = true },
+  onHelp: () => { helpOpen.value = true },
   onStepSide: (side) => stepBySide(side),
   onSpacePress: (shiftKey) => {
     if (isWebtoonMode.value) {
@@ -845,7 +884,11 @@ const { handleStageZone } = useReaderInput({
   },
   onToggleChrome: () => readerStore.toggleChrome(),
   onClosePopup: () => {
-    if (thumbnailStripOpen.value) {
+    if (helpOpen.value) {
+      helpOpen.value = false
+    } else if (enteringPage.value) {
+      enteringPage.value = false
+    } else if (thumbnailStripOpen.value) {
       closeThumbnailStrip(true)
     } else {
       readerStore.settingsPopupOpen = false
@@ -1106,23 +1149,37 @@ function continueFromSaved(): void {
   dismissResumePrompt()
 }
 
-function replaceChapterRoute(targetId: number) {
+function openBookmark(item: PageBookmark): void {
+  readerStore.chapterDrawerOpen = false
+  if (item.chapterId === chapterId.value) {
+    dismissResumePrompt()
+    jumpToPage(item.pageNumber)
+    return
+  }
+  const chapter = drawerChapters.value.find(ch => ch.id === item.chapterId)
+  if (chapter) void moveToChapter(chapter, item.pageNumber)
+}
+
+function replaceChapterRoute(targetId: number, page?: number) {
   return router.replace({
     path: `/reader/${targetId}`,
-    query: readingListIdQuery.value ? { readingListId: String(readingListIdQuery.value) } : undefined,
+    query: {
+      readingListId: readingListIdQuery.value ?? undefined,
+      page,
+    },
   })
 }
 
-async function moveToChapter(chapter: Chapter): Promise<void> {
+async function moveToChapter(chapter: Chapter, page?: number): Promise<void> {
   const fromId = chapterId.value
   if (movingChapter.value || initializingChapter.value || fromId === chapter.id) return
   movingChapter.value = true
   try {
     await saveVisibleProgress()
     if (!isReaderActive.value || chapterId.value !== fromId) return
-    pendingNextChapterPrompt.value = readerStore.nextChapter?.id === chapter.id
+    pendingNextChapterPrompt.value = !page && readerStore.nextChapter?.id === chapter.id
     readerStore.chapterDrawerOpen = false
-    await replaceChapterRoute(chapter.id)
+    await replaceChapterRoute(chapter.id, page)
   } finally {
     movingChapter.value = false
   }
@@ -1158,6 +1215,25 @@ function handleUpdateSetting(
   value: ResolvedReaderSettings[ReaderSettingKey],
 ): void {
   void updateField(key, value)
+}
+
+async function startPageEntry(): Promise<void> {
+  closeThumbnailStrip()
+  enteringPage.value = true
+  await nextTick()
+  jumpInput.value?.focus()
+  jumpInput.value?.select()
+}
+
+function leavePageEntry(event: FocusEvent): void {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) enteringPage.value = false
+}
+
+function submitPageEntry(): void {
+  const input = jumpInput.value
+  if (!input || !input.reportValidity()) return
+  jumpToPage(input.valueAsNumber)
+  enteringPage.value = false
 }
 
 function handleSliderInput(event: Event): void {
@@ -1613,6 +1689,7 @@ function scheduleChromeAutoHide(): void {
   clearChromeAutoHideTimer()
   if (
     !readerStore.chromeVisible
+    || sliderDraft.value !== null
     || settings.value.autoHideMs === 0
     || isPointerOverChrome
     || isPopupOpen.value
@@ -1648,6 +1725,9 @@ watch(
     readerStore.chapterDrawerOpen,
     thumbnailStripOpen.value,
     settings.value.autoHideMs,
+    enteringPage.value,
+    helpOpen.value,
+    sliderDraft.value !== null,
   ],
   ([visible, popupOpen, drawerOpen, stripOpen]) => {
     if (!visible || popupOpen || drawerOpen) closeThumbnailStrip()
@@ -1767,6 +1847,8 @@ onUnmounted(() => {
         >
           <AppIcon name="sliders" :size="15" />
         </button>
+        <button type="button" class="hidden sm:block size-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] font-semibold"
+          :title="t('reader.shortcuts')" :aria-label="t('reader.shortcuts')" @click="helpOpen = true">?</button>
         <button
           type="button"
           class="min-w-11 min-h-11 sm:min-w-8 sm:min-h-8 sm:w-8 sm:h-8 rounded-[var(--radius-sm)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)] inline-flex items-center justify-center"
@@ -2072,6 +2154,7 @@ onUnmounted(() => {
         :chapter-first-page-map="chapterFirstPageMap"
         @close="readerStore.chapterDrawerOpen = false"
         @select="moveToChapter"
+        @bookmark="openBookmark"
       />
 
       <!-- Next Chapter Existing Progress Timer Popup (10s) -->
@@ -2146,7 +2229,7 @@ onUnmounted(() => {
 
       <!-- Reader Toast -->
       <div
-        v-if="toastMessage"
+        v-if="toastMessage && sliderDraft === null && !helpOpen && !thumbnailStripOpen"
         role="status"
         class="fixed bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-toast)] px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--reader-toast-bg)] border border-[var(--reader-popup-border)] text-[var(--text-xs)] shadow-[var(--shadow-md)]"
       >
@@ -2190,6 +2273,7 @@ onUnmounted(() => {
               :chapter-id="chapterId"
               :content-version="archiveVersion(chapterId)"
               :current-page="thumbnailPage"
+              :bookmarked="bookmarkedPages"
               :total-pages="readerStore.totalPages"
               @select="selectThumbnail"
             />
@@ -2218,7 +2302,15 @@ onUnmounted(() => {
           <AppIcon name="chevron-left" :size="15" />
         </button>
 
-        <div class="flex flex-1 min-w-0 items-center">
+        <div class="relative flex flex-1 min-w-0 items-center">
+          <div v-if="sliderDraft !== null" aria-hidden="true"
+            class="pointer-events-none absolute bottom-full mb-4 -translate-x-1/2 rounded-[var(--radius-md)] bg-[var(--reader-popup-bg)] border border-[var(--reader-popup-border)] p-1.5 shadow-[var(--shadow-modal)] text-center tabular-nums"
+            :style="{ left: `clamp(40px, ${100 * (sliderPage - 1) / Math.max(1, readerStore.totalPages - 1)}%, 100% - 40px)` }">
+            <img v-if="chapterId" :key="sliderPage" alt="" class="w-16 h-20 mb-1 object-contain"
+              :src="getChapterPageThumbnailUrl(chapterId, sliderPage, archiveVersion(chapterId))"
+              @error="($event.target as HTMLImageElement).hidden = true">
+            {{ sliderPage }} / {{ readerStore.totalPages }}
+          </div>
           <input
             type="range"
             min="1"
@@ -2234,9 +2326,21 @@ onUnmounted(() => {
           />
         </div>
 
-        <span class="font-mono-code tabular-nums min-w-[64px] sm:min-w-[74px] text-center shrink-0">
+        <form v-if="enteringPage" @submit.prevent="submitPageEntry" class="flex items-center gap-1"
+          @focusout="leavePageEntry">
+          <input ref="jumpInput" type="number" inputmode="numeric" min="1" :max="readerStore.totalPages"
+            required :value="readerStore.currentPage" :aria-label="t('reader.pageInput')"
+            class="w-16 rounded bg-[var(--reader-control-bg)] p-1.5 text-center tabular-nums"
+            @keydown.esc.stop.prevent="enteringPage = false">
+          <button type="submit" :aria-label="t('reader.goPage')" class="rounded bg-[var(--primary)] p-2"
+            @pointerdown.prevent>
+            <AppIcon name="chevron-right" :size="14" />
+          </button>
+        </form>
+        <button v-else type="button" :title="t('reader.goPage')" @click="startPageEntry"
+          class="font-mono-code tabular-nums min-w-[64px] sm:min-w-[74px] py-2 text-center shrink-0 rounded hover:bg-[var(--reader-control-hover)]">
           {{ pageIndicatorText }}
-        </span>
+        </button>
 
         <button
           type="button"
@@ -2259,6 +2363,25 @@ onUnmounted(() => {
         </button>
       </div>
     </footer>
+
+    <div v-if="helpOpen" class="fixed inset-0 z-[var(--z-reader-popup)] grid place-items-center bg-[var(--overlay-backdrop)] p-4"
+      @click.self="helpOpen = false">
+      <section ref="helpRef" role="dialog" aria-modal="true" :aria-label="t('reader.shortcuts')"
+        class="w-full max-w-md max-h-[90dvh] overflow-auto rounded-[var(--radius-lg)] bg-[var(--reader-popup-bg)] shadow-[var(--shadow-modal)] p-5">
+        <header class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold">{{ t('reader.shortcuts') }}</h2>
+          <button type="button" class="p-2" :aria-label="t('common.close')" @click="helpOpen = false">
+            <AppIcon name="close" :size="16" />
+          </button>
+        </header>
+        <dl class="text-[var(--text-xs)]">
+          <div v-for="[key, label] in shortcuts" :key="key" class="flex items-center justify-between gap-2 py-1.5">
+            <dt><kbd class="whitespace-nowrap rounded bg-[var(--reader-control-bg)] px-2 py-1">{{ key }}</kbd></dt>
+            <dd class="text-right text-[var(--reader-text-muted)]">{{ t(label) }}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
 
     <!-- Dedicated Reader Settings Popup -->
     <ReaderSettingsPopup

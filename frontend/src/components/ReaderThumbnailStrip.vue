@@ -9,6 +9,7 @@ const props = defineProps<{
   contentVersion?: number
   currentPage: number
   totalPages: number
+  bookmarked: Set<number>
 }>()
 
 const emit = defineEmits<{ select: [page: number] }>()
@@ -36,6 +37,14 @@ function alignToCurrentPage(focus: boolean): void {
   scroller.scrollLeft += button.getBoundingClientRect().left - scroller.getBoundingClientRect().left
     - (scroller.clientWidth - button.offsetWidth) / 2
   if (focus) button.focus({ preventScroll: true })
+}
+
+function scrollThumbnails(event: WheelEvent): void {
+  const scroller = track.value
+  if (!scroller || event.ctrlKey) return
+  event.preventDefault()
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientWidth : 1
+  scroller.scrollLeft += unit * (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY)
 }
 
 function startDrag(event: PointerEvent): void {
@@ -111,6 +120,7 @@ onBeforeUnmount(() => observer?.disconnect())
       ref="track"
       class="overflow-hidden overscroll-x-contain touch-pan-y"
       :class="dragging ? 'cursor-grabbing' : 'cursor-grab'"
+      @wheel.stop="scrollThumbnails"
       @pointerdown="startDrag"
       @pointermove="dragThumbnails"
       @pointerup="finishDrag"
@@ -125,7 +135,7 @@ onBeforeUnmount(() => observer?.disconnect())
           :key="page"
           type="button"
           :data-thumbnail-page="page"
-          :aria-label="t('thumbnails.pageLabel', { page })"
+          :aria-label="t('thumbnails.pageLabel', { page }) + (bookmarked.has(page) ? ' · ' + t('chapterDrawer.bookmarks') : '')"
           :aria-current="page === currentPage ? 'page' : undefined"
           :tabindex="page === focusedPage ? 0 : -1"
           class="flex w-[72px] shrink-0 cursor-inherit flex-col items-center gap-1 rounded-[var(--radius-sm)] border px-1 py-1 font-mono-code tabular-nums sm:w-[84px]"
@@ -148,6 +158,8 @@ onBeforeUnmount(() => observer?.disconnect())
               @error="failed.add(page)"
             />
             <AppIcon v-else name="image" :size="16" />
+            <span v-if="bookmarked.has(page)" :title="t('chapterDrawer.bookmarks')"
+              class="absolute top-1 right-1 size-2.5 rounded-full bg-[var(--primary)] ring-2 ring-white" />
           </span>
           <span>{{ page }}</span>
         </button>

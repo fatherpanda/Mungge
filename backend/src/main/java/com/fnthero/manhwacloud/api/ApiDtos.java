@@ -170,6 +170,7 @@ public final class ApiDtos {
             Long progressRevision,
             long contentVersion,
             int archivedRecordCount,
+            Boolean firstPageSingle,
             ReadingProgressDto progress
     ) {
         public static ChapterDto from(ChapterEntity e, ReadingProgressDto progress) {
@@ -177,10 +178,11 @@ public final class ApiDtos {
         }
 
         public static ChapterDto from(ChapterEntity e, ReadingProgressDto progress, Long progressRevision) {
-            return from(e, progress, progressRevision, 0);
+            return from(e, progress, progressRevision, 0, null);
         }
 
-        public static ChapterDto from(ChapterEntity e, ReadingProgressDto progress, Long progressRevision, int archived) {
+        public static ChapterDto from(ChapterEntity e, ReadingProgressDto progress, Long progressRevision,
+                int archived, Boolean firstPageSingle) {
             return new ChapterDto(
                     e.getId(),
                     e.getLibraryId(),
@@ -205,6 +207,7 @@ public final class ApiDtos {
                     progressRevision,
                     e.getContentVersion(),
                     archived,
+                    firstPageSingle,
                     progress
             );
         }

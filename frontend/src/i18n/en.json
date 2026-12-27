@@ -125,6 +125,10 @@
     "tagsToRemove": "Tags to remove"
   },
   "chapterDrawer": {
+    "chapters": "Chapters",
+    "bookmarks": "Bookmarks",
+    "failed": "Unable to load bookmarks.",
+    "local": "Local",
     "cached": "Cached",
     "chapterList": "Volumes / Chapters",
     "empty": "No volumes or chapters to display.",
@@ -527,6 +531,15 @@
     "userLabel": "User:"
   },
   "reader": {
+    "pageInput": "Page number",
+    "goPage": "Go to page",
+    "shortcuts": "Keyboard shortcuts",
+    "sideKeys": "Navigate in reading direction",
+    "verticalKeys": "Previous / next page or scroll",
+    "edgeKeys": "First / last page",
+    "chapterKeys": "Previous / next chapter",
+    "toggleBookmark": "Toggle bookmark",
+    "closeOrExit": "Close or exit reader",
     "bookmarkCurrentPage": "Bookmark current page",
     "bookmarkedPage": "Bookmarked page {page}.",
     "chapterLoadFailed": "Could not load chapter information.",

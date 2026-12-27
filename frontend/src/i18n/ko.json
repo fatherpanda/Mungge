@@ -125,6 +125,10 @@
     "tagsToRemove": "제거할 태그"
   },
   "chapterDrawer": {
+    "chapters": "챕터",
+    "bookmarks": "북마크",
+    "failed": "북마크를 불러오지 못했습니다.",
+    "local": "로컬",
     "cached": "캐시됨",
     "chapterList": "권 / 챕터 목록",
     "empty": "표시할 권/챕터가 없습니다.",
@@ -527,6 +531,15 @@
     "userLabel": "사용자:"
   },
   "reader": {
+    "pageInput": "페이지 번호 입력",
+    "goPage": "페이지로 이동",
+    "shortcuts": "단축키 안내",
+    "sideKeys": "읽기 방향에 따라 이동",
+    "verticalKeys": "이전 / 다음 페이지 또는 스크롤",
+    "edgeKeys": "첫 / 마지막 페이지",
+    "chapterKeys": "이전 / 다음 권",
+    "toggleBookmark": "북마크 추가 또는 해제",
+    "closeOrExit": "닫기 또는 리더 나가기",
     "bookmarkCurrentPage": "현재 페이지 북마크",
     "bookmarkedPage": "{page}페이지를 북마크했습니다.",
     "chapterLoadFailed": "챕터 정보를 불러오지 못했습니다.",

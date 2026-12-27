@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { getBookmarks, type PageBookmark } from '@/api/library'
 import type { Chapter } from '@/types/models'
 import AppIcon from '@/components/AppIcon.vue'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
@@ -21,7 +22,32 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: []
   select: [chapter: Chapter]
+  bookmark: [bookmark: PageBookmark]
 }>()
+
+const showBookmarks = ref(false)
+const bookmarks = ref<PageBookmark[]>([])
+const loading = ref(false)
+const failed = ref(false)
+
+watch(() => props.open, () => { showBookmarks.value = false })
+watch(showBookmarks, async (active, _, onCleanup) => {
+  if (!active) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  loading.value = true
+  failed.value = false
+  try {
+    const order = new Map(props.chapters.map((chapter, index) => [chapter.id, index]))
+    const items = await getBookmarks(undefined, { signal: controller.signal })
+    bookmarks.value = items.filter(item => order.has(item.chapterId))
+      .sort((a, b) => order.get(a.chapterId)! - order.get(b.chapterId)! || a.pageNumber - b.pageNumber)
+  } catch {
+    if (!controller.signal.aborted) failed.value = true
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+})
 
 const drawerRef = ref<HTMLElement | null>(null)
 
@@ -40,7 +66,7 @@ function getProgressPercent(chapter: Chapter): number {
 
 function getFirstPageLabel(chapterId: number): string {
   const value = props.chapterFirstPageMap[chapterId]
-  if (value === undefined) return t('chapterDrawer.firstPageAlone')
+  if (value === undefined) return ''
   return value ? t('chapterDrawer.firstPageAlone') : '1-2p'
 }
 </script>
@@ -81,8 +107,33 @@ function getFirstPageLabel(chapterId: number): string {
       </button>
     </div>
 
-    <!-- Chapter List -->
-    <div class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+    <div class="grid grid-cols-2 border-b border-[var(--reader-chrome-border)]">
+      <button v-for="tab in [false, true]" :key="String(tab)" type="button" :aria-pressed="showBookmarks === tab"
+        class="py-3 border-b-2" :class="showBookmarks === tab ? 'border-[var(--primary)] font-semibold' : 'border-transparent text-[var(--reader-text-muted)]'"
+        @click="showBookmarks = tab">
+        {{ t(tab ? 'chapterDrawer.bookmarks' : 'chapterDrawer.chapters') }}
+      </button>
+    </div>
+    <div v-if="showBookmarks" class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+      <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+      <p v-else-if="failed" role="alert">{{ t('chapterDrawer.failed') }}</p>
+      <p v-else-if="!bookmarks.length" class="py-8 text-center text-[var(--reader-text-muted)]">
+        {{ t('bookmarks.noBookmarksSaved') }}
+      </p>
+      <template v-else>
+        <button v-for="item in bookmarks" :key="item.id" type="button"
+          class="flex w-full items-center gap-2 p-3 text-left rounded-[var(--radius-md)] bg-[var(--reader-control-bg)] hover:bg-[var(--reader-control-hover)]"
+          @click="emit('bookmark', item)">
+          <AppIcon name="bookmark-filled" :size="15" />
+          <span class="flex-1 min-w-0">
+            <span class="block truncate">{{ item.chapterTitle }}</span>
+            <span v-if="item.label" class="block truncate text-[var(--reader-text-muted)]">{{ item.label }}</span>
+          </span>
+          <span class="tabular-nums">{{ t('bookmarks.pageLabel', { pageNumber: item.pageNumber }) }}</span>
+        </button>
+      </template>
+    </div>
+    <div v-else class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
       <button
         v-for="chapter in chapters"
         :key="chapter.id"
@@ -100,7 +151,7 @@ function getFirstPageLabel(chapterId: number): string {
           <span
             class="shrink-0 px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[var(--text-2xs)] font-medium"
             :style="
-              chapter.isCached
+              chapter.isCached || chapter.storageType === 'LOCAL'
                 ? {
                     backgroundColor: 'var(--badge-cache-bg)',
                     color: 'var(--badge-cache-fg)',
@@ -111,7 +162,7 @@ function getFirstPageLabel(chapterId: number): string {
                   }
             "
           >
-            {{ chapter.isCached ? t('chapterDrawer.cached') : 'GDrive' }}
+            {{ chapter.isCached ? t('chapterDrawer.cached') : chapter.storageType === 'GDRIVE_ENC' ? 'GDrive' : t('chapterDrawer.local') }}
           </span>
         </div>
 
@@ -120,6 +171,7 @@ function getFirstPageLabel(chapterId: number): string {
             {{ chapter.progress?.currentPage ?? 0 }} / {{ chapter.totalPages }}p ({{ getProgressPercent(chapter) }}%)
           </span>
           <span
+            v-if="chapterFirstPageMap[chapter.id] !== undefined"
             class="px-1.5 py-0.5 rounded-[var(--radius-sm)] border"
             style="
               background-color: var(--scope-chapter-bg);

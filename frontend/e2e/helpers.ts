@@ -320,6 +320,7 @@ async function findExistingChapter(
 export async function ensureE2ETestData(
   request: APIRequestContext,
   minPages = 4,
+  secondChapter = false,
 ): Promise<E2ETestData> {
   await authenticateApiContext(request)
 
@@ -395,6 +396,22 @@ export async function ensureE2ETestData(
     throw new Error('테스트 서재 스캔 후 생성된 작품을 찾지 못했습니다.')
   }
 
+  if (secondChapter) {
+    const base = `/api/admin/series/${seededSeries.id}/chapter-imports/${crypto.randomUUID()}`
+    const headers = await getCsrfHeaders(request)
+    const upload = await request.post(base, {
+      headers, multipart: {
+        action: 'ADD',
+        file: { name: '002.cbz', mimeType: 'application/zip', buffer: createTestCbzBuffer(5) },
+      },
+    })
+    expect(upload.ok()).toBeTruthy()
+    expect((await request.post(`${base}/analyze`, { headers })).ok()).toBeTruthy()
+    const commit = await request.post(`${base}/commit`, {
+      headers, data: { filename: '002.cbz', volumeNumber: 2, chapterNumber: 2 },
+    })
+    expect(commit.ok()).toBeTruthy()
+  }
   const detailRes = await request.get(`/api/series/${seededSeries.id}`)
   const detail = (await detailRes.json()) as {
     series: E2ESeriesInfo

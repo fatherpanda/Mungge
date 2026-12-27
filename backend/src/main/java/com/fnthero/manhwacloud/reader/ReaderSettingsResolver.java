@@ -6,6 +6,9 @@ import com.fnthero.manhwacloud.domain.LibraryEntity;
 import com.fnthero.manhwacloud.domain.LibraryRepository;
 import com.fnthero.manhwacloud.domain.ReaderSettingEntity;
 import com.fnthero.manhwacloud.domain.ReaderSettingRepository;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +83,28 @@ public class ReaderSettingsResolver {
         }
 
         return state.toResponse();
+    }
+
+    // The drawer needs just this flag for many chapters, including mixed-series reading lists.
+    @Transactional(readOnly = true)
+    public Map<Long, Boolean> firstPages(Collection<ChapterEntity> chapters, long userId) {
+        if (chapters.isEmpty()) return Map.of();
+        var rows = settingRepository.firstPageOverrides(
+                chapters.stream().map(ChapterEntity::getLibraryId).distinct().toList(),
+                chapters.stream().map(ChapterEntity::getSeriesId).distinct().toList(),
+                chapters.stream().map(ChapterEntity::getId).toList(), userId);
+        record Scope(String type, Long id) {}
+        Map<Scope, Boolean> overrides = new HashMap<>();
+        for (var row : rows) {
+            overrides.put(new Scope(row.getScopeType(), row.getScopeId()), row.getFirstPageSingle());
+        }
+        Map<Long, Boolean> result = new HashMap<>();
+        for (var chapter : chapters) {
+            boolean library = overrides.getOrDefault(new Scope("LIBRARY", chapter.getLibraryId()), true);
+            boolean series = overrides.getOrDefault(new Scope("SERIES", chapter.getSeriesId()), library);
+            result.put(chapter.getId(), overrides.getOrDefault(new Scope("CHAPTER", chapter.getId()), series));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

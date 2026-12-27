@@ -12,6 +12,7 @@ import com.fnthero.manhwacloud.domain.SeriesEntity;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.VolumeEntity;
 import com.fnthero.manhwacloud.domain.VolumeRepository;
+import com.fnthero.manhwacloud.reader.ReaderSettingsResolver;
 import com.fnthero.manhwacloud.security.ContentAccessService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
@@ -82,6 +83,7 @@ public class ReadingListService {
     private final ReadingProgressRepository progressRepository;
     private final EntityManager entityManager;
     private final ContentAccessService contentAccessService;
+    private final ReaderSettingsResolver settings;
 
     public ReadingListService(
             ReadingListRepository readingListRepository,
@@ -92,6 +94,7 @@ public class ReadingListService {
             VolumeRepository volumeRepository,
             ReadingProgressRepository progressRepository,
             EntityManager entityManager,
+            ReaderSettingsResolver settings,
             ContentAccessService contentAccessService
     ) {
         this.readingListRepository = readingListRepository;
@@ -102,6 +105,7 @@ public class ReadingListService {
         this.volumeRepository = volumeRepository;
         this.progressRepository = progressRepository;
         this.entityManager = entityManager;
+        this.settings = settings;
         this.contentAccessService = contentAccessService;
     }
 
@@ -464,6 +468,7 @@ public class ReadingListService {
 
         Map<Long, SeriesEntity> seriesById = loadSeriesByIds(seriesIds);
         Map<Long, VolumeEntity> volumesById = loadVolumesByIds(volumeIds);
+        Map<Long, Boolean> firstPages = settings.firstPages(chaptersById.values(), userId);
         Map<Long, ReadingProgressEntity> progressByChapterId = loadProgressByChapterIds(userId, chapterIds);
         ContentAccessService.AccessContext access = contentAccessService.resolveContextByUserId(userId);
 
@@ -500,7 +505,7 @@ public class ReadingListService {
             itemDtos.add(new ReadingListItemDto(
                     item.getId(),
                     item.getSortOrder(),
-                    ApiDtos.ChapterDto.from(chapter, progressDto),
+                    ApiDtos.ChapterDto.from(chapter, progressDto, null, 0, firstPages.get(chapter.getId())),
                     resolvedSeriesId,
                     seriesTitle,
                     volumeName,

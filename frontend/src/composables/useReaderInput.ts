@@ -7,6 +7,12 @@ export interface UseReaderInputOptions {
   isActive: Ref<boolean>
   isPopupOpen: Ref<boolean>
   isDrawerOpen: Ref<boolean>
+  onJump: (end: boolean) => void
+  onChapter: (next: boolean) => void
+  onBookmark: () => void
+  onSettings: () => void
+  onContents: () => void
+  onHelp: () => void
   onStepSide: (side: 'left' | 'right') => void
   onSpacePress?: (shiftKey: boolean) => void
   onToggleChrome: () => void
@@ -41,7 +47,7 @@ export function useReaderInput(options: UseReaderInputOptions) {
   }
 
   function handleKeydown(event: KeyboardEvent): void {
-    if (!options.isActive.value) return
+    if (!options.isActive.value || event.defaultPrevented || event.isComposing || isEditableElement(event.target)) return
 
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -67,10 +73,26 @@ export function useReaderInput(options: UseReaderInputOptions) {
 
     // 팝업/드로어가 열려 있거나 입력 필드에 포커스가 있으면 뷰어 단축키 차단
     if (options.isPopupOpen.value || options.isDrawerOpen.value) return
-    if (isEditableElement(event.target)) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
 
-    if (event.key === 'ArrowLeft') {
+    const key = event.key.toLowerCase()
+    if (key === 'arrowup' || key === 'arrowdown') {
+      event.preventDefault()
+      options.onSpacePress?.(key === 'arrowup')
+    } else if (key === 'home' || key === 'end') {
+      event.preventDefault()
+      options.onJump(key === 'end')
+    } else if (key === '[' || key === ']') {
+      event.preventDefault()
+      if (!event.repeat) options.onChapter(key === ']')
+    } else if (['b', 's', 'c', '?'].includes(key)) {
+      event.preventDefault()
+      if (event.repeat) return
+      if (key === 'b') options.onBookmark()
+      if (key === 's') options.onSettings()
+      if (key === 'c') options.onContents()
+      if (key === '?') options.onHelp()
+    } else if (event.key === 'ArrowLeft') {
       event.preventDefault()
       options.onStepSide('left')
     } else if (event.key === 'ArrowRight') {

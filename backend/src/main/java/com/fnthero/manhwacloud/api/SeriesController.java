@@ -183,9 +183,10 @@ public class SeriesController {
             }
         }
 
+        Map<Long, Boolean> firstPages = readerSettingsResolver.firstPages(allChapters, userId);
         List<ApiDtos.ChapterDto> chapterDtos = allChapters.stream()
                 .map(ch -> ApiDtos.ChapterDto.from(ch, progressByChapter.get(ch.getId()),
-                        userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
+                        userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null, 0, firstPages.get(ch.getId())))
                 .toList();
 
         Map<Long, List<ChapterEntity>> chaptersByVolume = new HashMap<>();
@@ -201,7 +202,7 @@ public class SeriesController {
                     List<ApiDtos.ChapterDto> volChapters = chaptersByVolume.getOrDefault(vol.getId(), List.of())
                             .stream()
                             .map(ch -> ApiDtos.ChapterDto.from(ch, progressByChapter.get(ch.getId()),
-                                    userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null))
+                                    userId > 0 ? revisions.getOrDefault(ch.getId(), 0L) : null, 0, firstPages.get(ch.getId())))
                             .toList();
                     return ApiDtos.VolumeDto.from(vol, volChapters);
                 })
