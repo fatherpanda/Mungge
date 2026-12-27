@@ -40,8 +40,12 @@ public final class ApiDtos {
         }
 
         public static LibraryDto from(LibraryEntity e, long seriesCount, List<String> watchPaths) {
-            List<String> resolvedPaths = watchPaths != null ? watchPaths : List.of();
-            String primaryPath = !resolvedPaths.isEmpty() ? resolvedPaths.get(0) : e.getWatchPath();
+            return from(e, seriesCount, watchPaths, true);
+        }
+
+        public static LibraryDto from(LibraryEntity e, long seriesCount, List<String> watchPaths, boolean admin) {
+            List<String> resolvedPaths = admin && watchPaths != null ? watchPaths : List.of();
+            String primaryPath = !resolvedPaths.isEmpty() ? resolvedPaths.get(0) : (admin ? e.getWatchPath() : null);
             return new LibraryDto(
                     e.getId(),
                     e.getName(),

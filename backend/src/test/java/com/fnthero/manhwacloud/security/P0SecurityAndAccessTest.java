@@ -258,6 +258,11 @@ class P0SecurityAndAccessTest {
     @Test
     void ageRatingAndLibraryAccessEnforcedAcrossApis() throws Exception {
         LibraryEntity libA = createLibrary("허용 라이브러리 A");
+        libA.setWatchPath("/private/books");
+        libraryRepository.save(libA);
+        mockMvc.perform(get("/api/libraries").cookie(adminCookie))
+                .andExpect(jsonPath("$[0].watchPath").value("/private/books"))
+                .andExpect(jsonPath("$[0].watchPaths[0]").value("/private/books"));
         LibraryEntity libB = createLibrary("제한 라이브러리 B");
 
         SeriesEntity sEveryone = createSeries(libA.getId(), "전체이용가 작품", "EVERYONE");
@@ -287,6 +292,8 @@ class P0SecurityAndAccessTest {
         mockMvc.perform(get("/api/libraries").cookie(teenSession.authCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].watchPath").doesNotExist())
+                .andExpect(jsonPath("$[0].watchPaths", hasSize(0)))
                 .andExpect(jsonPath("$[0].id").value(libA.getId()));
 
         // 2. Series list (SmartFilterService) excludes sAdult and sOtherLib

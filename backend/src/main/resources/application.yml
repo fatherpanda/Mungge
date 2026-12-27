@@ -32,6 +32,9 @@ server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: native
   tomcat:
+    accesslog:
+      # Keep the raw request line and query string out of access logs.
+      pattern: '%h %t "%m %{safeRequestPath}r %H" %s %b'
     remoteip:
       internal-proxies: "${MANHWA_TRUSTED_PROXY_PATTERN:(?!)}"
       remote-ip-header: X-Forwarded-For

@@ -22,6 +22,9 @@ import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.VolumeEntity;
 import com.fnthero.manhwacloud.domain.VolumeRepository;
 import com.fnthero.manhwacloud.security.AuthController;
+import com.fnthero.manhwacloud.domain.UserRepository;
+import com.fnthero.manhwacloud.security.JwtTokenService;
+import jakarta.servlet.http.Cookie;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -47,6 +50,11 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class OpdsV2AndPseTest {
+
+    @Autowired
+    private JwtTokenService tokens;
+    @Autowired
+    private UserRepository users;
 
     @TempDir
     static Path tempDataDir;
@@ -225,6 +233,19 @@ class OpdsV2AndPseTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/opds/" + fullKey + "/chapters/" + publicChapterId + "/pages/99"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void webPagePermissionAndMaskedAccessPaths() throws Exception {
+        Cookie auth = new Cookie("MANHWA_AUTH", tokens.createToken(users.findById(fullUserId).orElseThrow()));
+        String page = "/api/chapters/" + publicChapterId + "/pages/1";
+        mvc.perform(get(page).cookie(auth)).andExpect(status().isOk()).andExpect(content().bytes(page1Bytes));
+        jdbc.update("DELETE FROM user_permissions WHERE user_id = ? AND permission = 'PAGE_STREAMING'", fullUserId);
+        mvc.perform(get(page).cookie(auth)).andExpect(status().isForbidden());
+        for (String base : new String[]{"/opds/", "/opds/v2/"}) {
+            var request = mvc.perform(get(base + fullKey + "/libraries/1")).andReturn().getRequest();
+            assertThat(request.getAttribute("safeRequestPath")).isEqualTo(base + "***/libraries/1");
+        }
     }
 
     @Test

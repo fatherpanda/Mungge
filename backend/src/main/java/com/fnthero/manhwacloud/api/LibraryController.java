@@ -120,7 +120,8 @@ public class LibraryController {
                 .map(lib -> ApiDtos.LibraryDto.from(
                         lib,
                         seriesCountByLibrary.getOrDefault(lib.getId(), 0L),
-                        resolveFolderPaths(lib, foldersByLibrary.get(lib.getId()))
+                        resolveFolderPaths(lib, foldersByLibrary.get(lib.getId())),
+                        access.admin()
                 ))
                 .toList();
     }

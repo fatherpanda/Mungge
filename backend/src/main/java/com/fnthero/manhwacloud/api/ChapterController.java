@@ -18,6 +18,8 @@ import com.fnthero.manhwacloud.domain.ReadingProgressId;
 import com.fnthero.manhwacloud.domain.ReadingProgressRepository;
 import com.fnthero.manhwacloud.domain.ReadingProgressRevisionRepository;
 import com.fnthero.manhwacloud.domain.SeriesRepository;
+import com.fnthero.manhwacloud.domain.UserPermission;
+import com.fnthero.manhwacloud.security.UserPermissionService;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.storage.StorageLocation;
@@ -74,6 +76,7 @@ public class ChapterController {
     private final AppProperties appProperties;
     private final StorageProviderRegistry storageProviderRegistry;
     private final PageThumbnailService pageThumbnails;
+    private final UserPermissionService permissions;
     private final ContentAccessService contentAccessService;
 
     public ChapterController(
@@ -88,6 +91,7 @@ public class ChapterController {
             AppProperties appProperties,
             StorageProviderRegistry storageProviderRegistry,
             PageThumbnailService pageThumbnails,
+            UserPermissionService permissions,
             ContentAccessService contentAccessService
     ) {
         this.chapterRepository = chapterRepository;
@@ -101,6 +105,7 @@ public class ChapterController {
         this.appProperties = appProperties;
         this.storageProviderRegistry = storageProviderRegistry;
         this.pageThumbnails = pageThumbnails;
+        this.permissions = permissions;
         this.contentAccessService = contentAccessService;
     }
 
@@ -205,6 +210,7 @@ public class ChapterController {
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
             Authentication authentication
     ) {
+        permissions.requirePermission(authentication, UserPermission.PAGE_STREAMING);
         ChapterEntity initial = contentAccessService.requireAccessibleChapter(authentication, id);
         assertContentVersion(initial, version);
         CacheControl cacheControl = CacheControl.maxAge(24, TimeUnit.HOURS).cachePrivate();
