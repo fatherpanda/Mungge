@@ -349,6 +349,7 @@ const {
 )
 
 function updateWebtoonPosition(position: { chapterId: number; page: number }): void {
+  if (readerStore.settingsPopupOpen) return
   if (position.chapterId !== chapterId.value) {
     const chapters = displayedWebtoonChapters.value
     const nextIndex = chapters.findIndex(chapter => chapter.id === position.chapterId)
@@ -400,6 +401,11 @@ const {
   settings,
   sources,
   saving: savingSettings,
+  loading: loadingSettings,
+  pendingResets,
+  beginPreview,
+  cancelPreview,
+  savePreview,
   saveAsPublic,
   setSaveAsPublic,
   settingSummaryBadge,
@@ -428,6 +434,22 @@ const {
   onError: (msg) => showToast(msg),
 })
 
+watch(() => readerStore.settingsPopupOpen, (open) => {
+  if (open) beginPreview()
+  else cancelPreview()
+}, { flush: 'sync' })
+
+async function saveSettings(): Promise<void> {
+  if (await savePreview()) {
+    readerStore.settingsPopupOpen = false
+    showToast(t('readerSettings.saved'))
+  }
+}
+
+const pageFilter = computed(() => {
+  const { brightness, contrast } = settings.value
+  return brightness === 100 && contrast === 100 ? 'none' : `brightness(${brightness}%) contrast(${contrast}%)`
+})
 const fitModeRef = computed(() => settings.value.fitMode)
 const readDirectionRef = computed(() => settings.value.readDirection)
 const dragSlideOverride = ref<PagedDragSlideDirection | null>(null)
@@ -659,11 +681,11 @@ const pagedImageClass = computed(() => {
   }
   if (settings.value.fitMode === 'width') {
     return orderedVisiblePages.value.length === 2
-      ? 'w-1/2 h-auto max-w-[50%] max-h-none shrink-0 block'
+      ? 'w-[calc((100%_-_var(--gutter))_/_2)] h-auto max-w-[50%] max-h-none shrink-0 block'
       : 'w-full h-auto max-w-full max-h-none block'
   }
   return orderedVisiblePages.value.length === 2
-    ? 'max-h-dvh max-w-[50vw] object-contain'
+    ? 'max-h-dvh max-w-[calc((100%_-_var(--gutter))_/_2)] object-contain'
     : 'max-h-dvh max-w-[98vw] object-contain'
 })
 
@@ -1577,7 +1599,6 @@ watch(zoomScale, () => {
   void nextTick(() => syncPagedPanScrollable())
 })
 
-const CHROME_AUTO_HIDE_MS = 3500
 let chromeAutoHideTimer: ReturnType<typeof setTimeout> | null = null
 let isPointerOverChrome = false
 
@@ -1592,6 +1613,7 @@ function scheduleChromeAutoHide(): void {
   clearChromeAutoHideTimer()
   if (
     !readerStore.chromeVisible
+    || settings.value.autoHideMs === 0
     || isPointerOverChrome
     || isPopupOpen.value
     || readerStore.chapterDrawerOpen
@@ -1606,7 +1628,7 @@ function scheduleChromeAutoHide(): void {
     ) {
       readerStore.chromeVisible = false
     }
-  }, CHROME_AUTO_HIDE_MS)
+  }, settings.value.autoHideMs)
 }
 
 function handleChromeMouseEnter(): void {
@@ -1625,6 +1647,7 @@ watch(
     readerStore.settingsPopupOpen,
     readerStore.chapterDrawerOpen,
     thumbnailStripOpen.value,
+    settings.value.autoHideMs,
   ],
   ([visible, popupOpen, drawerOpen, stripOpen]) => {
     if (!visible || popupOpen || drawerOpen) closeThumbnailStrip()
@@ -1848,6 +1871,7 @@ onUnmounted(() => {
                 :width="webtoonImageSizes.get(`${chapter.id}-${page}`)?.width"
                 :height="webtoonImageSizes.get(`${chapter.id}-${page}`)?.height"
                 decoding="async"
+                :style="{ filter: pageFilter }"
                 class="webtoon-page block h-auto max-w-full"
                 :class="{
                   'opacity-0':
@@ -1924,12 +1948,13 @@ onUnmounted(() => {
                 <div
                   class="relative z-0"
                   :class="[pagedSpreadClass, pagedPullTransitionClass]"
-                  :style="pagedSpreadTransformStyle"
+                  :style="[pagedSpreadTransformStyle, { gap: settings.gutter + 'px', '--gutter': settings.gutter + 'px' }]"
                 >
                   <img
                     v-for="pageNum in orderedVisiblePages"
                     v-show="!failedPages.has(pageNum)"
                     :key="`${chapterId}-${pageNum}-${pageRetryCounts[pageNum] ?? 0}`"
+                    :style="{ filter: pageFilter }"
                     :src="getPagedImageSrc(pageNum)"
                     :alt="t('reader.pageNumber', { pageNum })"
                     decoding="async"
@@ -2240,14 +2265,16 @@ onUnmounted(() => {
       :open="readerStore.settingsPopupOpen"
       :settings="settings"
       :sources="sources"
-      :saving="savingSettings"
+      :saving="savingSettings || loadingSettings"
+      :pending-resets="pendingResets"
+      @save="saveSettings"
       :device-key="deviceKey"
       :is-admin="isAdmin"
       :save-as-public="saveAsPublic"
       @select-device="selectDevice"
       @clear-device="clearDeviceOverrides"
       @update:save-as-public="setSaveAsPublic"
-      @close="readerStore.settingsPopupOpen = false"
+      @close="!savingSettings && (readerStore.settingsPopupOpen = false)"
       @update-field="handleUpdateSetting"
       @reset-field="resetField"
       @set-cover="handleSetCover"

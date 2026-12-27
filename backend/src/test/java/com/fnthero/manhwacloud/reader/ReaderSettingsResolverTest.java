@@ -122,6 +122,17 @@ class ReaderSettingsResolverTest {
         updateSeriesSettings(series.getId(), userMe, "\"fitMode\": \"invalid\"")
                 .andExpect(status().isBadRequest());
 
+        updateSeriesSettings(series.getId(), userMe, "\"brightness\":80,\"contrast\":120,\"gutter\":12,\"autoHideMs\":0")
+                .andExpect(status().isNoContent());
+        var controls = resolver.resolveForChapter(chapter.getId(), userMe, "PHONE").settings();
+        assertThat(controls.brightness()).isEqualTo(80);
+        assertThat(controls.contrast()).isEqualTo(120);
+        assertThat(controls.gutter()).isEqualTo(12);
+        assertThat(controls.autoHideMs()).isZero();
+        updateSeriesSettings(series.getId(), userMe, "\"brightness\":0").andExpect(status().isBadRequest());
+        updateSeriesSettings(series.getId(), userMe, "\"brightness\":null").andExpect(status().isNoContent());
+        assertThat(resolver.resolveForChapter(chapter.getId(), userMe).settings().brightness()).isEqualTo(100);
+
         // Level 4: CHAPTER (shared userId=0) -> overrides firstPageSingle=false for this book
         resolver.upsert("CHAPTER", chapter.getId(), 0L, null, null, false, null, null, false, null, false, null);
 

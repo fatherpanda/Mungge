@@ -120,6 +120,10 @@ export interface ReaderSettings {
   webtoonSideMargin: number | null
   fitMode: PageFitMode | null
   backgroundTheme: string | null
+  brightness: number | null
+  contrast: number | null
+  gutter: number | null
+  autoHideMs: number | null
 }
 
 export interface ResolvedReaderSettings {
@@ -130,6 +134,10 @@ export interface ResolvedReaderSettings {
   webtoonSideMargin: number
   fitMode: PageFitMode
   backgroundTheme: string
+  brightness: number
+  contrast: number
+  gutter: number
+  autoHideMs: number
 }
 
 export type ReaderSettingKey = keyof ResolvedReaderSettings
@@ -280,6 +288,10 @@ export interface ReaderSettingsUpsertPayload {
   webtoonSideMargin?: number | null
   fitMode?: PageFitMode | null
   backgroundTheme?: string | null
+  brightness?: number | null
+  contrast?: number | null
+  gutter?: number | null
+  autoHideMs?: number | null
 }
 
 export interface GDriveStatusResponse {

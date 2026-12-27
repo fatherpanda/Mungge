@@ -57,6 +57,18 @@ public class ReaderSettingEntity {
     @Column(name = "background_theme")
     private String backgroundTheme;
 
+    @Column(name = "brightness")
+    private Integer brightness;
+
+    @Column(name = "contrast")
+    private Integer contrast;
+
+    @Column(name = "gutter")
+    private Integer gutter;
+
+    @Column(name = "auto_hide_ms")
+    private Integer autoHideMs;
+
     @Column(name = "created_at", nullable = false)
     private String createdAt;
 

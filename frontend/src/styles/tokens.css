@@ -90,6 +90,8 @@
   --reader-bg-black: #111215;  /* 다크 블랙 (기본, OLED 친화/저눈부심) */
   --reader-bg-gray: #27272a;   /* 다크 그레이 (흑백 만화 여백 경계 완화) */
   --reader-bg-sepia: #2b2620;  /* 세피아 다크 (장시간 독서/스캔본 조화) */
+  --reader-bg-paper: #f4ecd8;
+  --reader-bg-white: #ffffff;
   --reader-bg: var(--reader-bg-black);
 
   /* Reader Chrome & Controls */

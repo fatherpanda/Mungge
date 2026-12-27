@@ -194,6 +194,10 @@ public class ReaderSettingsResolver {
         int webtoonSideMargin;
         String fitMode;
         String backgroundTheme;
+        int brightness = 100;
+        int contrast = 100;
+        int gutter = 0;
+        int autoHideMs = 3500;
 
         String readDirectionSource = "LIBRARY";
         String pageSizeSource = "LIBRARY";
@@ -202,6 +206,10 @@ public class ReaderSettingsResolver {
         String webtoonSideMarginSource = "LIBRARY";
         String fitModeSource = "LIBRARY";
         String backgroundThemeSource = "LIBRARY";
+        String brightnessSource = "LIBRARY";
+        String contrastSource = "LIBRARY";
+        String gutterSource = "LIBRARY";
+        String autoHideMsSource = "LIBRARY";
 
         static MutableState defaultsForLibrary(LibraryEntity library) {
             MutableState s = new MutableState();
@@ -241,6 +249,22 @@ public class ReaderSettingsResolver {
                 this.fitMode = entity.getFitMode();
                 this.fitModeSource = scopeSource;
             }
+            if (entity.getBrightness() != null) {
+                brightness = entity.getBrightness();
+                brightnessSource = scopeSource;
+            }
+            if (entity.getContrast() != null) {
+                contrast = entity.getContrast();
+                contrastSource = scopeSource;
+            }
+            if (entity.getGutter() != null) {
+                gutter = entity.getGutter();
+                gutterSource = scopeSource;
+            }
+            if (entity.getAutoHideMs() != null) {
+                autoHideMs = entity.getAutoHideMs();
+                autoHideMsSource = scopeSource;
+            }
             if (entity.getBackgroundTheme() != null) {
                 this.backgroundTheme = entity.getBackgroundTheme();
                 this.backgroundThemeSource = scopeSource;
@@ -249,7 +273,8 @@ public class ReaderSettingsResolver {
 
         ResolvedResponse toResponse() {
             return new ResolvedResponse(
-                    new ResolvedSettings(readDirection, pageSize, firstPageSingle, pageEffect, webtoonSideMargin, fitMode, backgroundTheme),
+                    new ResolvedSettings(readDirection, pageSize, firstPageSingle, pageEffect, webtoonSideMargin, fitMode,
+                            backgroundTheme, brightness, contrast, gutter, autoHideMs),
                     new SettingSources(
                             readDirectionSource,
                             pageSizeSource,
@@ -257,7 +282,7 @@ public class ReaderSettingsResolver {
                             pageEffectSource,
                             webtoonSideMarginSource,
                             fitModeSource,
-                            backgroundThemeSource
+                            backgroundThemeSource, brightnessSource, contrastSource, gutterSource, autoHideMsSource
                     )
             );
         }
@@ -270,7 +295,11 @@ public class ReaderSettingsResolver {
             String pageEffect,
             int webtoonSideMargin,
             String fitMode,
-            String backgroundTheme
+            String backgroundTheme,
+            int brightness,
+            int contrast,
+            int gutter,
+            int autoHideMs
     ) {
     }
 
@@ -281,7 +310,11 @@ public class ReaderSettingsResolver {
             String pageEffect,
             String webtoonSideMargin,
             String fitMode,
-            String backgroundTheme
+            String backgroundTheme,
+            String brightness,
+            String contrast,
+            String gutter,
+            String autoHideMs
     ) {
     }
 

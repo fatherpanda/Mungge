@@ -6,6 +6,7 @@ import type {
   ReaderScopeType,
   ReaderSettingKey,
   ReaderSettingSources,
+  ReaderSettingsUpsertPayload,
   ResolvedReaderSettings,
 } from '@/types/models'
 
@@ -17,6 +18,10 @@ export const DEFAULT_READER_SETTINGS: ResolvedReaderSettings = {
   webtoonSideMargin: 0,
   fitMode: 'screen',
   backgroundTheme: '#111215',
+  brightness: 100,
+  contrast: 100,
+  gutter: 0,
+  autoHideMs: 3500,
 }
 
 export const DEFAULT_READER_SOURCES: ReaderSettingSources = {
@@ -27,6 +32,10 @@ export const DEFAULT_READER_SOURCES: ReaderSettingSources = {
   webtoonSideMargin: 'LIBRARY',
   fitMode: 'LIBRARY',
   backgroundTheme: 'LIBRARY',
+  brightness: 'LIBRARY',
+  contrast: 'LIBRARY',
+  gutter: 'LIBRARY',
+  autoHideMs: 'LIBRARY',
 }
 
 export interface UseReaderSettingsOptions {
@@ -81,14 +90,87 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   let loadRequestSeq = 0
   const deviceKey = ref<ReaderDeviceKey>(readSavedReaderDevice())
 
+  const editing = ref(false)
+  const pendingResets = ref<ReaderSettingKey[]>([])
+  const changes = new Map<string, ReaderSettingsUpsertPayload>()
+  const clearedProfiles = new Set<ReaderDeviceKey>()
+  let snapshot: { settings: ResolvedReaderSettings; sources: ReaderSettingSources; device: ReaderDeviceKey; shared: boolean }
+
+  function beginPreview(): void {
+    snapshot = { settings: settings.value, sources: sources.value, device: deviceKey.value, shared: saveAsPublic.value }
+    editing.value = true
+    saveAsPublic.value = false
+    changes.clear()
+    clearedProfiles.clear()
+    pendingResets.value = []
+  }
+
+  function cancelPreview(): void {
+    if (!editing.value || saving.value) return
+    ++loadRequestSeq
+    loading.value = false
+    settings.value = snapshot.settings
+    sources.value = snapshot.sources
+    deviceKey.value = snapshot.device
+    saveAsPublic.value = snapshot.shared
+    editing.value = false
+  }
+
+  function draftKey(key: ReaderSettingKey): string {
+    return (settingDevice(key) ?? 'DEFAULT') + ':' + key
+  }
+
+  function previewChanges(): void {
+    const resets: ReaderSettingKey[] = []
+    const preview = { ...settings.value }
+    for (const key of Object.keys(DEFAULT_READER_SETTINGS) as ReaderSettingKey[]) {
+      const change = changes.get(draftKey(key))
+      if (!change) continue
+      if (change[key] === null) resets.push(key)
+      else Object.assign(preview, { [key]: change[key] })
+    }
+    pendingResets.value = resets
+    settings.value = preview
+  }
+
+  async function savePreview(): Promise<boolean> {
+    if (!editing.value || saving.value || loading.value) return false
+    saving.value = true
+    try {
+      const payload: ReaderSettingsUpsertPayload[] = []
+      for (const profile of clearedProfiles) {
+        for (const scopeType of ['SERIES', 'CHAPTER'] as const) {
+          const scopeId = resolveScopeId(scopeType)
+          if (scopeId != null) payload.push({ scopeType, scopeId, deviceKey: profile, pageSize: null, fitMode: null })
+        }
+      }
+      for (const change of changes.values()) {
+        const shared = saveAsPublic.value && deviceKey.value === 'DEFAULT' && !change.deviceKey
+        payload.push(shared ? { ...change, isPublic: true } : change)
+      }
+      if (payload.length) await readerApi.saveReaderDraft(payload)
+      writeSavedReaderDevice(deviceKey.value)
+      editing.value = false
+      if (options.chapterId.value !== null) await loadResolvedSettings(options.chapterId.value)
+      return true
+    } catch {
+      options.onError?.(t('readerSettings.saveFailed'))
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+
   function setSaveAsPublic(value: boolean): void {
     saveAsPublic.value = Boolean(options.isAdmin?.value) && value
   }
 
   async function selectDevice(key: ReaderDeviceKey): Promise<void> {
+    const previous = deviceKey.value
     deviceKey.value = key
-    writeSavedReaderDevice(key)
+    if (!editing.value) writeSavedReaderDevice(key)
     if (options.chapterId.value !== null) await loadResolvedSettings(options.chapterId.value)
+    if (editing.value && lastError.value) deviceKey.value = previous
   }
 
   function settingDevice(key: ReaderSettingKey): ReaderDeviceKey | undefined {
@@ -98,6 +180,13 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   async function clearDeviceOverrides(): Promise<void> {
     if (deviceKey.value === 'DEFAULT' || saving.value) return
     const key = deviceKey.value
+    if (editing.value) {
+      clearedProfiles.add(key)
+      changes.delete(draftKey('pageSize'))
+      changes.delete(draftKey('fitMode'))
+      await selectDevice(key)
+      return
+    }
     saving.value = true
     try {
       if (options.seriesId.value !== null) {
@@ -143,7 +232,7 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     loading.value = true
     lastError.value = null
     try {
-      const data = deviceKey.value === 'DEFAULT'
+      const data = deviceKey.value === 'DEFAULT' || (editing.value && clearedProfiles.has(deviceKey.value))
         ? await readerApi.resolveReaderSettings(chapterId)
         : await readerApi.resolveReaderSettings(chapterId, deviceKey.value)
       if (seq !== loadRequestSeq) return
@@ -153,6 +242,9 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
       } else {
         settings.value = { ...DEFAULT_READER_SETTINGS, ...data }
       }
+      if (settings.value.backgroundTheme === 'dark') settings.value.backgroundTheme = '#111215'
+      if (settings.value.backgroundTheme === 'sepia') settings.value.backgroundTheme = '#2b2620'
+      if (editing.value) previewChanges()
     } catch {
       if (seq !== loadRequestSeq) return
       lastError.value = t('readerSettings.loadFailed')
@@ -174,6 +266,15 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     const scopeId = resolveScopeId(targetScope)
     const device = settingDevice(key)
     const isPublic = Boolean(options.isAdmin?.value) && !device && (isPublicOverride ?? saveAsPublic.value)
+
+    if (editing.value && scopeId !== null) {
+      changes.set(draftKey(key), {
+        scopeType: targetScope, scopeId, [key]: value,
+        ...(device ? { deviceKey: device } : {}),
+      })
+      previewChanges()
+      return
+    }
 
     const prevValue = settings.value[key]
     const prevSource = sources.value[key]
@@ -222,6 +323,15 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
     const device = settingDevice(key)
     const isPublic = Boolean(options.isAdmin?.value) && !device && (isPublicOverride ?? saveAsPublic.value)
 
+    if (editing.value) {
+      changes.set(draftKey(key), {
+        scopeType: currentScope, scopeId, [key]: null,
+        ...(device ? { deviceKey: device } : {}),
+      })
+      previewChanges()
+      return
+    }
+
     saving.value = true
     lastError.value = null
     try {
@@ -246,6 +356,10 @@ export function useReaderSettings(options: UseReaderSettingsOptions) {
   return {
     settings,
     sources,
+    beginPreview,
+    savePreview,
+    cancelPreview,
+    pendingResets,
     loading,
     saving,
     saveAsPublic,

@@ -77,6 +77,7 @@ test('drops a batch into the current series, then opens the archive with a brows
     await page.getByRole('button', { name: '보기 설정' }).click()
     await page.getByLabel('기기 프로필', { exact: false }).selectOption('PHONE')
     await page.getByRole('button', { name: '2P (양면)' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '저장', exact: true }).click()
     await expect.poll(async () => {
       const response = await request.get(`/api/reader-settings/resolve?chapterId=${fixture.chapter.id}&deviceKey=PHONE`)
       return (await response.json()).settings.pageSize

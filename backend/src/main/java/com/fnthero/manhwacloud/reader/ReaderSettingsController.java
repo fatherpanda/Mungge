@@ -6,9 +6,12 @@ import com.fnthero.manhwacloud.security.ContentAccessService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -46,7 +49,19 @@ public class ReaderSettingsController {
         }
     }
 
+    @PutMapping("/batch")
+    @Transactional
+    public ResponseEntity<Void> saveDraft(@Valid @RequestBody SettingsDraft draft, Authentication authentication) {
+        for (ReaderSettingsUpsertRequest change : draft.changes()) {
+            upsert(change, authentication);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    public record SettingsDraft(@NotNull @Size(max = 32) List<@NotNull @Valid ReaderSettingsUpsertRequest> changes) {}
+
     @PutMapping
+    @Transactional
     public ResponseEntity<Void> upsert(
             @Valid @RequestBody ReaderSettingsUpsertRequest request,
             Authentication authentication
@@ -97,21 +112,48 @@ public class ReaderSettingsController {
         }
         validateScopeTarget(authentication, scope, request.scopeId());
         long targetUserId = isPublic ? ReaderSettingsResolver.SHARED_USER_ID : user.userId();
-        resolver.upsert(
+        JsonNode first = request.firstPageSingle();
+        if (first != null && !first.isNull() && !first.isBoolean()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected boolean");
+        }
+        var setting = resolver.upsert(
                 request.scopeType().toUpperCase(),
                 request.scopeId(),
                 targetUserId,
-                request.readDirection(),
+                text(request.readDirection()),
                 pageSize,
-                request.firstPageSingle(),
-                request.pageEffect(),
+                first == null || first.isNull() ? null : first.booleanValue(),
+                text(request.pageEffect()),
                 webtoonSideMargin,
                 margin != null && margin.isNull(),
                 fitMode,
                 fitModeNode != null && fitModeNode.isNull(),
-                request.backgroundTheme()
+                text(request.backgroundTheme())
         );
+        if (width != null && width.isNull()) setting.setPageSize(null);
+        if (request.backgroundTheme() != null && request.backgroundTheme().isNull()) setting.setBackgroundTheme(null);
+        if (request.readDirection() != null && request.readDirection().isNull()) setting.setReadDirection(null);
+        if (request.pageEffect() != null && request.pageEffect().isNull()) setting.setPageEffect(null);
+        if (first != null && first.isNull()) setting.setFirstPageSingle(null);
+        if (request.brightness() != null) setting.setBrightness(integer(request.brightness(), 50, 150));
+        if (request.contrast() != null) setting.setContrast(integer(request.contrast(), 50, 150));
+        if (request.gutter() != null) setting.setGutter(integer(request.gutter(), 0, 64));
+        if (request.autoHideMs() != null) setting.setAutoHideMs(integer(request.autoHideMs(), 0, 30000));
         return ResponseEntity.noContent().build();
+    }
+
+    private static String text(JsonNode node) {
+        if (node == null || node.isNull()) return null;
+        if (!node.isTextual()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected text");
+        return node.textValue();
+    }
+
+    private static Integer integer(JsonNode node, int min, int max) {
+        if (node.isNull()) return null;
+        if (!node.isIntegralNumber() || !node.canConvertToInt() || node.intValue() < min || node.intValue() > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid reader control value");
+        }
+        return node.intValue();
     }
 
     @DeleteMapping
@@ -180,13 +222,17 @@ public class ReaderSettingsController {
             @NotNull Long scopeId,
             Boolean isPublic,
             String deviceKey,
-            String readDirection,
+            JsonNode readDirection,
             JsonNode pageSize,
-            Boolean firstPageSingle,
-            String pageEffect,
+            JsonNode firstPageSingle,
+            JsonNode pageEffect,
             JsonNode webtoonSideMargin,
             JsonNode fitMode,
-            String backgroundTheme
+            JsonNode backgroundTheme,
+            JsonNode brightness,
+            JsonNode contrast,
+            JsonNode gutter,
+            JsonNode autoHideMs
     ) {
     }
 }

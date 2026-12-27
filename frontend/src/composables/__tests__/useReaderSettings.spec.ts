@@ -1,10 +1,11 @@
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveReaderSettings, saveReaderSettings } from '@/api/reader'
+import { resolveReaderSettings, saveReaderDraft, saveReaderSettings } from '@/api/reader'
 import { useReaderSettings } from '@/composables/useReaderSettings'
 
 vi.mock('@/api/reader', () => ({
   saveReaderSettings: vi.fn(),
+  saveReaderDraft: vi.fn(),
   resolveReaderSettings: vi.fn(),
   deleteReaderSettings: vi.fn(),
 }))
@@ -51,6 +52,10 @@ describe('shared reader settings (isPublic)', () => {
         webtoonSideMargin: 0,
         fitMode: 'screen',
         backgroundTheme: '#111215',
+        brightness: 100,
+        contrast: 100,
+        gutter: 0,
+        autoHideMs: 3500,
       },
       sources: {
         readDirection: 'LIBRARY',
@@ -60,8 +65,33 @@ describe('shared reader settings (isPublic)', () => {
         webtoonSideMargin: 'LIBRARY',
         fitMode: 'LIBRARY',
         backgroundTheme: 'LIBRARY',
+        brightness: 'LIBRARY',
+        contrast: 'LIBRARY',
+        gutter: 'LIBRARY',
+        autoHideMs: 'LIBRARY',
       },
     })
+  })
+
+  it('only persists confirmed previews, using the final sharing choice and chapter scope', async () => {
+    const reader = useReaderSettings({ seriesId: ref(10), chapterId: ref(20), isAdmin: ref(true) })
+    reader.beginPreview()
+    await reader.updateField('brightness', 80)
+    await reader.selectDevice('PHONE')
+    await reader.clearDeviceOverrides()
+    reader.cancelPreview()
+    expect(reader.settings.value.brightness).toBe(100)
+    expect(reader.deviceKey.value).toBe('DEFAULT')
+    expect(saveReaderSettings).not.toHaveBeenCalled()
+    expect(saveReaderDraft).not.toHaveBeenCalled()
+
+    reader.beginPreview()
+    await reader.updateField('firstPageSingle', false)
+    reader.setSaveAsPublic(true)
+    await reader.savePreview()
+    expect(saveReaderDraft).toHaveBeenCalledExactlyOnceWith([
+      { scopeType: 'CHAPTER', scopeId: 20, firstPageSingle: false, isPublic: true },
+    ])
   })
 
   it('sends isPublic: true for admins when saving and resetting shared settings', async () => {

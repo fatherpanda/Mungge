@@ -488,47 +488,11 @@ export async function configureReaderMode(
 
   const directionBtn = dialog.getByRole('button', { name: options.directionLabel })
   await expect(directionBtn).toBeVisible()
-  const directionAlreadyActive = await directionBtn.evaluate((el) =>
-    el.className.includes('bg-[var(--primary)]'),
-  )
-  if (!directionAlreadyActive) {
-    const savePromise = page
-      .waitForResponse(
-        (res) =>
-          res.url().includes('/api/reader-settings') &&
-          res.request().method() === 'PUT' &&
-          res.ok(),
-        { timeout: 10_000 },
-      )
-      .catch(() => undefined)
-    await directionBtn.click()
-    await savePromise
-    await expect(directionBtn).toHaveClass(/bg-\[var\(--primary\)\]/)
-  }
-
+  await directionBtn.click()
   if (options.pageSizeLabel) {
-    const sizeBtn = dialog.getByRole('button', { name: options.pageSizeLabel })
-    await expect(sizeBtn).toBeVisible()
-    const sizeAlreadyActive = await sizeBtn.evaluate((el) =>
-      el.className.includes('bg-[var(--primary)]'),
-    )
-    if (!sizeAlreadyActive) {
-      const savePromise = page
-        .waitForResponse(
-          (res) =>
-            res.url().includes('/api/reader-settings') &&
-            res.request().method() === 'PUT' &&
-            res.ok(),
-          { timeout: 10_000 },
-        )
-        .catch(() => undefined)
-      await sizeBtn.click()
-      await savePromise
-      await expect(sizeBtn).toHaveClass(/bg-\[var\(--primary\)\]/)
-    }
+    await dialog.getByRole('button', { name: options.pageSizeLabel }).click()
   }
-
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: '저장', exact: true }).click()
   await expect(dialog).toBeHidden()
 }
 

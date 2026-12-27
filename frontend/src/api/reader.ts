@@ -22,6 +22,10 @@ export async function saveReaderSettings(payload: ReaderSettingsUpsertPayload): 
   await apiClient.put('/reader-settings', payload)
 }
 
+export async function saveReaderDraft(changes: ReaderSettingsUpsertPayload[]): Promise<void> {
+  await apiClient.put('/reader-settings/batch', { changes })
+}
+
 export async function deleteReaderSettings(params: {
   scopeType: ReaderScopeType
   scopeId: number
