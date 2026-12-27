@@ -30,6 +30,17 @@ export async function logout(): Promise<void> {
   await apiClient.post('/auth/logout')
 }
 
+export type ReaderService = 'OPDS' | 'MIHON' | 'KOREADER'
+
+export async function issueReaderKey(service: ReaderService): Promise<string> {
+  const { data } = await apiClient.post<{ apiKey: string }>(`/auth/keys/${service}`)
+  return data.apiKey
+}
+
+export async function revokeReaderKey(service: ReaderService): Promise<void> {
+  await apiClient.delete(`/auth/keys/${service}`)
+}
+
 export async function getMe(): Promise<User> {
   const { data } = await apiClient.get<User>('/auth/me')
   return data

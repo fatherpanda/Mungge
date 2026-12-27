@@ -41,12 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
  * <ul>
  *   <li>Standard KOReader clients send {@code x-auth-user} (username) and {@code x-auth-key}
  *       (historically {@code MD5(password)}).</li>
- *   <li>Because this server stores passwords exclusively as BCrypt hashes (never plaintext or MD5),
- *       it verifies {@code x-auth-key} against the user's per-user OPDS/API key hash
- *       ({@code users.api_key_hash}, SHA-256 hex) issued via {@code POST /api/auth/opds-key}.
- *       Users configure their username in KOReader and paste their OPDS/API key as the sync password.</li>
- *   <li>Every endpoint (except disabled {@code /users/create}) requires the {@link UserPermission#KOREADER_SYNC}
- *       permission; {@code ADMIN} accounts always satisfy this check.</li>
+ *   <li>The sync key is issued separately via POST /api/auth/keys/KOREADER.</li>
  * </ul>
  */
 @RestController
@@ -218,7 +213,7 @@ public class KoReaderController {
     }
 
     /**
-     * Validates {@code x-auth-user} / {@code x-auth-key} against the user's OPDS/API key hash
+     * Validates {@code x-auth-user} / {@code x-auth-key} against the user's KOReader sync key hash
      * and enforces {@link UserPermission#KOREADER_SYNC}.
      */
     private UserEntity authenticate(String username, String authKey) {
@@ -228,9 +223,9 @@ public class KoReaderController {
         UserEntity user = userRepository.findByUsername(username.trim())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid KOReader credentials"));
 
-        String storedHash = user.getApiKeyHash();
+        String storedHash = user.getKoreaderKeyHash();
         if (storedHash == null || storedHash.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "OPDS/API key is not configured for this user");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "KOReader sync key is not configured for this user");
         }
         String candidateHash = AuthController.sha256Hex(authKey.trim());
         boolean matched = MessageDigest.isEqual(

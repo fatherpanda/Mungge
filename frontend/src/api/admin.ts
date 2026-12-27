@@ -182,11 +182,6 @@ export async function updateUserPermissions(
   return data
 }
 
-export async function regenerateOpdsApiKey(): Promise<{ apiKey: string; opdsUrl: string }> {
-  const { data } = await apiClient.post<{ apiKey: string; opdsUrl: string }>('/auth/opds-key')
-  return data
-}
-
 /**
  * NAS(서버) 내부 디렉터리 목록을 조회합니다.
  */

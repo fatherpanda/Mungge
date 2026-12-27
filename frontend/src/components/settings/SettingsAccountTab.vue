@@ -2,11 +2,10 @@
 import { t } from '@/i18n'
 import { formatAccessRating, formatUserRole } from '@/utils/formatters'
 import { ref } from 'vue'
-import { regenerateOpdsApiKey } from '@/api/admin'
 import { changePassword } from '@/api/auth'
 import { extractApiErrorMessage } from '@/utils/error'
 import { useAuthStore } from '@/stores/auth'
-import AppIcon from '@/components/AppIcon.vue'
+import ReaderServiceKeys from '@/components/settings/ReaderServiceKeys.vue'
 import SettingsAppCard from '@/components/settings/SettingsAppCard.vue'
 
 const authStore = useAuthStore()
@@ -14,12 +13,6 @@ const authStore = useAuthStore()
 const libraryViewDraft = ref(authStore.defaultLibraryView)
 const savingLibraryView = ref(false)
 const libraryViewFeedback = ref<{ message: string; failed: boolean } | null>(null)
-
-const opdsUrl = ref('')
-const newlyIssuedKey = ref<string | null>(null)
-const copying = ref(false)
-const regenerating = ref(false)
-const notice = ref<string | null>(null)
 
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -71,34 +64,6 @@ async function saveLibraryView(): Promise<void> {
   }
 }
 
-async function handleCopyUrl(): Promise<void> {
-  if (!opdsUrl.value) return
-  try {
-    await navigator.clipboard.writeText(opdsUrl.value)
-    copying.value = true
-    setTimeout(() => {
-      copying.value = false
-    }, 1800)
-  } catch {
-    notice.value = t('account.couldNotCopyToTheClipboard')
-  }
-}
-
-async function handleRegenerateKey(): Promise<void> {
-  regenerating.value = true
-  notice.value = null
-  try {
-    const res = await regenerateOpdsApiKey()
-    newlyIssuedKey.value = res.apiKey
-    if (res.opdsUrl) {
-      opdsUrl.value = new URL(new URL(res.opdsUrl).pathname, window.location.origin).href
-    }
-  } catch {
-    notice.value = t('account.couldNotRegenerateTheOpdsApiKey')
-  } finally {
-    regenerating.value = false
-  }
-}
 </script>
 
 <template>
@@ -228,56 +193,6 @@ async function handleRegenerateKey(): Promise<void> {
       </form>
     </div>
 
-    <!-- OPDS Integration -->
-    <div class="p-4 rounded-[var(--radius-lg)] bg-[var(--card)] border border-[var(--border)] space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[var(--text-sm)] font-semibold">{{ t('account.opds12ReaderIntegration') }}</h2>
-        <button
-          type="button"
-          :disabled="regenerating"
-          class="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] inline-flex items-center justify-center disabled:opacity-50"
-          :title="regenerating ? t('account.generating') : t('account.regenerateApiKey')"
-          :aria-label="t('account.regenerateApiKey')"
-          @click="handleRegenerateKey"
-        >
-          <AppIcon name="refresh" :size="15" />
-        </button>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <code
-          class="flex-1 px-3 py-2 rounded-[var(--radius-sm)] bg-[var(--background)] border border-[var(--border)] font-mono-code text-[var(--text-2xs)] truncate"
-        >
-          {{ opdsUrl || t('account.generateCatalogUrl') }}
-        </code>
-        <button
-          type="button"
-          class="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-foreground)] inline-flex items-center justify-center shrink-0"
-          :title="copying ? t('common.copied') : t('account.copyUrl')"
-          :aria-label="copying ? t('common.copied') : t('account.copyUrl')"
-          :disabled="!opdsUrl"
-          @click="handleCopyUrl"
-        >
-          <AppIcon :name="copying ? 'check' : 'copy'" :size="15" />
-        </button>
-      </div>
-
-      <div
-        v-if="newlyIssuedKey"
-        class="p-3 rounded-[var(--radius-md)] border space-y-1.5"
-        style="
-          background-color: var(--warning-subtle);
-          border-color: var(--warning-border);
-          color: var(--warning-foreground);
-        "
-      >
-        <div class="font-semibold">{{ t('account.aNewOpdsApiKeyWasIssuedIt') }}</div>
-        <code class="block font-mono-code text-[var(--text-2xs)] break-all text-[var(--foreground)]">
-          {{ newlyIssuedKey }}
-        </code>
-      </div>
-
-      <p v-if="notice" class="text-[var(--danger-foreground)]">{{ notice }}</p>
-    </div>
+    <ReaderServiceKeys />
   </div>
 </template>

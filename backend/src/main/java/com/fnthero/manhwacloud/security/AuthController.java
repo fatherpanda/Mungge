@@ -29,7 +29,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -236,19 +238,36 @@ public class AuthController {
         return Map.of("message", "Password updated");
     }
 
-    @PostMapping("/opds-key")
-    public Map<String, String> regenerateOpdsKey(Authentication authentication, HttpServletRequest request) {
-        AuthenticatedUser principal = requirePrincipal(authentication);
-        UserEntity user = userRepository.findById(principal.userId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
-        userPermissionService.requirePermission(user, UserPermission.CHANGE_PASSWORD);
+    public enum ReaderService { OPDS, MIHON, KOREADER }
 
+    private void changeKey(Authentication authentication, ReaderService service, String hash) {
+        AuthenticatedUser user = requirePrincipal(authentication);
+        userPermissionService.requirePermission(user, UserPermission.CHANGE_PASSWORD);
+        switch (service) {
+            case OPDS -> userRepository.setOpdsKey(user.userId(), hash);
+            case MIHON -> userRepository.setMihonKey(user.userId(), hash);
+            case KOREADER -> userRepository.setKoreaderKey(user.userId(), hash);
+        }
+    }
+
+    @DeleteMapping("/keys/{service}")
+    public ResponseEntity<Void> revokeKey(@PathVariable ReaderService service, Authentication authentication) {
+        changeKey(authentication, service, null);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/keys/{service}")
+    public Map<String, String> issueKey(@PathVariable ReaderService service, Authentication authentication) {
         byte[] raw = new byte[24];
         secureRandom.nextBytes(raw);
         String apiKey = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
-        user.setApiKeyHash(sha256Hex(apiKey));
-        userRepository.save(user);
+        changeKey(authentication, service, sha256Hex(apiKey));
+        return Map.of("apiKey", apiKey);
+    }
 
+    @PostMapping("/opds-key")
+    public Map<String, String> regenerateOpdsKey(Authentication authentication, HttpServletRequest request) {
+        String apiKey = issueKey(ReaderService.OPDS, authentication).get("apiKey");
         String baseUrl = request.getScheme() + "://" + request.getServerName()
                 + ((request.getServerPort() == 80 || request.getServerPort() == 443) ? "" : ":" + request.getServerPort());
         return Map.of(
@@ -324,16 +343,29 @@ public class AuthController {
             String maxAgeRating,
             String libraryAccessMode,
             boolean hasApiKey,
+            boolean hasMihonKey,
+            boolean hasKoreaderKey,
+            boolean sharedLegacyKey,
+            String opdsUrlLastUsed,
             String defaultLibraryView
     ) {
         public static UserDto from(UserEntity entity) {
+            String opds = entity.getApiKeyHash();
+            String mihon = entity.getMihonKeyHash();
+            String koreader = entity.getKoreaderKeyHash();
+            boolean shared = (opds != null && (opds.equals(mihon) || opds.equals(koreader)))
+                    || (mihon != null && mihon.equals(koreader));
             return new UserDto(
                     entity.getId(),
                     entity.getUsername(),
                     entity.getRole(),
                     entity.getMaxAgeRating(),
                     entity.getLibraryAccessMode(),
-                    entity.getApiKeyHash() != null && !entity.getApiKeyHash().isBlank(),
+                    opds != null && !opds.isBlank(),
+                    mihon != null,
+                    koreader != null,
+                    shared,
+                    entity.getOpdsUrlLastUsed(),
                     entity.getDefaultLibraryView()
             );
         }

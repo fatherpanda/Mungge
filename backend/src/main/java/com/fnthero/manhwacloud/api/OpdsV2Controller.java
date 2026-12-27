@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
  * and {@link AccessContext} library/age-rating filtering from {@link OpdsController}.
  */
 @RestController
-@RequestMapping(value = "/opds/v2/{key}", produces = OpdsV2Controller.OPDS_JSON)
+@RequestMapping(value = {"/opds/v2", "/opds/v2/{key}"}, produces = OpdsV2Controller.OPDS_JSON)
 public class OpdsV2Controller {
 
     public static final String OPDS_JSON = "application/opds+json";
@@ -65,7 +65,7 @@ public class OpdsV2Controller {
     }
 
     @GetMapping({"", "/"})
-    public ResponseEntity<Map<String, Object>> root(@PathVariable String key) {
+    public ResponseEntity<Map<String, Object>> root(@PathVariable(required = false) String key) {
         AccessContext context = authorizedContext(key);
         String v2Root = v2Root(key);
 
@@ -94,7 +94,7 @@ public class OpdsV2Controller {
 
     @GetMapping("/all")
     public ResponseEntity<Map<String, Object>> allSeries(
-            @PathVariable String key,
+            @PathVariable(required = false) String key,
             @RequestParam(defaultValue = "0") int page
     ) {
         AccessContext context = authorizedContext(key);
@@ -108,7 +108,7 @@ public class OpdsV2Controller {
 
     @GetMapping("/recent")
     public ResponseEntity<Map<String, Object>> recentSeries(
-            @PathVariable String key,
+            @PathVariable(required = false) String key,
             @RequestParam(defaultValue = "0") int page
     ) {
         AccessContext context = authorizedContext(key);
@@ -122,7 +122,7 @@ public class OpdsV2Controller {
 
     @GetMapping("/libraries/{libraryId}")
     public ResponseEntity<Map<String, Object>> library(
-            @PathVariable String key,
+            @PathVariable(required = false) String key,
             @PathVariable long libraryId,
             @RequestParam(defaultValue = "0") int page
     ) {
@@ -139,7 +139,7 @@ public class OpdsV2Controller {
 
     @GetMapping("/series/{seriesId}")
     public ResponseEntity<Map<String, Object>> series(
-            @PathVariable String key,
+            @PathVariable(required = false) String key,
             @PathVariable long seriesId,
             @RequestParam(defaultValue = "0") int page
     ) {
@@ -152,7 +152,7 @@ public class OpdsV2Controller {
         List<ChapterEntity> pageChapters = seriesChapters.subList(slice[0], slice[1]);
         Map<Long, ReadingProgressEntity> progressByChapter = loadProgressMap(user.getId(), pageChapters);
 
-        String v1Root = "/opds/" + key;
+        String v1Root = OpdsController.root(key);
         String v2Root = v2Root(key);
         String selfPath = v2Root + "/series/" + seriesId;
 
@@ -198,7 +198,7 @@ public class OpdsV2Controller {
             int page
     ) {
         int[] slice = sliceBounds(items.size(), page);
-        String v1Root = "/opds/" + key;
+        String v1Root = OpdsController.root(key);
         String v2Root = v2Root(key);
 
         List<Map<String, Object>> publications = items.subList(slice[0], slice[1]).stream()
@@ -358,7 +358,7 @@ public class OpdsV2Controller {
     }
 
     private static String v2Root(String key) {
-        return "/opds/v2/" + key;
+        return key == null ? "/opds/v2" : "/opds/v2/" + key;
     }
 
     private static ResponseEntity<Map<String, Object>> ok(Map<String, Object> body) {

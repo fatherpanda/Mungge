@@ -240,6 +240,9 @@ class UserPermissionsTest {
             ps.setString(5, now);
             ps.setString(6, now);
             ps.executeUpdate();
+            try (Statement update = conn.createStatement()) {
+                update.executeUpdate("UPDATE users SET api_key_hash='legacy-hash' WHERE username='legacy_reader'");
+            }
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 assertThat(keys.next()).isTrue();
                 legacyUserId = keys.getLong(1);
@@ -254,9 +257,12 @@ class UserPermissionsTest {
 
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              Statement statement = conn.createStatement();
-             ResultSet rows = statement.executeQuery("SELECT library_access_mode FROM users WHERE id = " + legacyUserId)) {
+             ResultSet rows = statement.executeQuery("SELECT library_access_mode,api_key_hash,mihon_key_hash,koreader_key_hash FROM users WHERE id = " + legacyUserId)) {
             assertThat(rows.next()).isTrue();
             assertThat(rows.getString(1)).isEqualTo("PENDING");
+            for (int column = 2; column <= 4; column++) {
+                assertThat(rows.getString(column)).isEqualTo("legacy-hash");
+            }
         }
         List<String> granted = new ArrayList<>();
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
@@ -320,6 +326,46 @@ class UserPermissionsTest {
         assertThat(body.path("permissions")).hasSize(2);
         assertThat(body.path("permissions").get(0).asText()).isEqualTo("KOREADER_SYNC");
         assertThat(body.path("permissions").get(1).asText()).isEqualTo("OPDS_ACCESS");
+    }
+
+    @Test
+    void serviceKeysRotateAndRevokeIndependently() throws Exception {
+        String sync = issueKey("KOREADER");
+        String mihon = issueKey("MIHON");
+        String opds = issueKey("OPDS");
+        mockMvc.perform(get("/opds/" + adminOpdsKey)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/opds").header("X-API-Key", mihon)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/me").header("X-API-Key", opds)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/koreader/users/auth").header("x-auth-user", "rbacadmin").header("x-auth-key", opds))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/opds/" + opds)).andExpect(status().isOk());
+        revokeKey("OPDS");
+        mockMvc.perform(get("/opds/" + opds)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/me").cookie(adminCookie)).andExpect(jsonPath("$.hasApiKey").value(false))
+                .andExpect(jsonPath("$.opdsUrlLastUsed").doesNotExist());
+        mockMvc.perform(get("/api/v1/users/me").header("X-API-Key", mihon)).andExpect(status().isOk());
+        mockMvc.perform(get("/koreader/users/auth").header("x-auth-user", "rbacadmin").header("x-auth-key", sync))
+                .andExpect(status().isOk());
+        String newOpds = issueKey("OPDS");
+        revokeKey("MIHON");
+        revokeKey("KOREADER");
+        mockMvc.perform(get("/api/v1/users/me").header("X-API-Key", mihon)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/koreader/users/auth").header("x-auth-user", "rbacadmin").header("x-auth-key", sync))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/opds").header("X-API-Key", newOpds)).andExpect(status().isOk());
+    }
+
+    private String issueKey(String service) throws Exception {
+        var response = mockMvc.perform(post("/api/auth/keys/" + service).cookie(adminCookie, adminXsrf)
+                        .header("X-XSRF-TOKEN", adminXsrf.getValue()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return objectMapper.readTree(response.getContentAsString()).path("apiKey").asText();
+    }
+
+    private void revokeKey(String service) throws Exception {
+        mockMvc.perform(delete("/api/auth/keys/" + service).cookie(adminCookie, adminXsrf)
+                        .header("X-XSRF-TOKEN", adminXsrf.getValue()))
+                .andExpect(status().isNoContent());
     }
 
     @Test

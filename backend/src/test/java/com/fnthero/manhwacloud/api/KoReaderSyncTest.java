@@ -92,10 +92,10 @@ class KoReaderSyncTest {
 
     private Cookie adminCookie;
     private Cookie adminXsrf;
-    private String adminOpdsKey;
+    private String adminSyncKey;
 
     private long userId;
-    private String userOpdsKey;
+    private String userSyncKey;
 
     private ChapterEntity everyoneChapter;
     private ChapterEntity checksumFallbackChapter;
@@ -121,12 +121,12 @@ class KoReaderSyncTest {
         adminCookie = extractCookie(setupResult, JwtTokenService.AUTH_COOKIE_NAME);
         adminXsrf = fetchXsrf(adminCookie);
 
-        MvcResult adminKeyRes = mockMvc.perform(post("/api/auth/opds-key")
+        MvcResult adminKeyRes = mockMvc.perform(post("/api/auth/keys/KOREADER")
                         .cookie(adminCookie, adminXsrf)
                         .header("X-XSRF-TOKEN", adminXsrf.getValue()))
                 .andExpect(status().isOk())
                 .andReturn();
-        adminOpdsKey = objectMapper.readTree(adminKeyRes.getResponse().getContentAsString()).path("apiKey").asText();
+        adminSyncKey = objectMapper.readTree(adminKeyRes.getResponse().getContentAsString()).path("apiKey").asText();
 
         MvcResult createUserResult = mockMvc.perform(post("/api/admin/users")
                         .cookie(adminCookie, adminXsrf)
@@ -145,12 +145,12 @@ class KoReaderSyncTest {
         Cookie userCookie = extractCookie(loginResult, JwtTokenService.AUTH_COOKIE_NAME);
         Cookie userXsrf = fetchXsrf(userCookie);
 
-        MvcResult userKeyRes = mockMvc.perform(post("/api/auth/opds-key")
+        MvcResult userKeyRes = mockMvc.perform(post("/api/auth/keys/KOREADER")
                         .cookie(userCookie, userXsrf)
                         .header("X-XSRF-TOKEN", userXsrf.getValue()))
                 .andExpect(status().isOk())
                 .andReturn();
-        userOpdsKey = objectMapper.readTree(userKeyRes.getResponse().getContentAsString()).path("apiKey").asText();
+        userSyncKey = objectMapper.readTree(userKeyRes.getResponse().getContentAsString()).path("apiKey").asText();
 
         LibraryEntity library = new LibraryEntity();
         library.setName("KOReader Library");
@@ -255,13 +255,13 @@ class KoReaderSyncTest {
         // Default USER does NOT have KOREADER_SYNC -> 403
         mockMvc.perform(get("/koreader/users/auth")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isForbidden());
 
         // ADMIN always allowed -> 200 {"authorized":"OK"}
         mockMvc.perform(get("/koreader/users/auth")
                         .header("x-auth-user", "koadmin")
-                        .header("x-auth-key", adminOpdsKey))
+                        .header("x-auth-key", adminSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.authorized").value("OK"));
 
@@ -269,7 +269,7 @@ class KoReaderSyncTest {
         grantKoReaderSyncPermission(userId);
         mockMvc.perform(get("/koreader/users/auth")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.authorized").value("OK"));
     }
@@ -281,21 +281,21 @@ class KoReaderSyncTest {
         // No progress yet -> {}
         mockMvc.perform(get("/koreader/syncs/progress/md5-partial-safe-1")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{}", true));
 
         // Unknown document -> {}
         mockMvc.perform(get("/koreader/syncs/progress/does-not-exist")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{}", true));
 
         // PUT 50% progress on 20-page chapter -> currentPage 10, not completed
         mockMvc.perform(put("/koreader/syncs/progress")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey)
+                        .header("x-auth-key", userSyncKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -319,7 +319,7 @@ class KoReaderSyncTest {
 
         mockMvc.perform(get("/koreader/syncs/progress/md5-partial-safe-1")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.document").value("md5-partial-safe-1"))
                 .andExpect(jsonPath("$.progress").value("10"))
@@ -331,7 +331,7 @@ class KoReaderSyncTest {
         // PUT 0.99 progress -> marked completed, currentPage = totalPages (20), percentage = 1.0
         mockMvc.perform(put("/koreader/syncs/progress")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey)
+                        .header("x-auth-key", userSyncKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -354,7 +354,7 @@ class KoReaderSyncTest {
 
         mockMvc.perform(get("/koreader/syncs/progress/md5-partial-safe-1")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.percentage").value(1.0));
     }
@@ -365,7 +365,7 @@ class KoReaderSyncTest {
 
         mockMvc.perform(put("/koreader/syncs/progress")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey)
+                        .header("x-auth-key", userSyncKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -387,7 +387,7 @@ class KoReaderSyncTest {
 
         mockMvc.perform(get("/koreader/syncs/progress/sha256-safe-2")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.document").value("sha256-safe-2"))
                 .andExpect(jsonPath("$.progress").value("10"))
@@ -401,7 +401,7 @@ class KoReaderSyncTest {
         // PUT on ADULT chapter by TEEN user -> 403
         mockMvc.perform(put("/koreader/syncs/progress")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey)
+                        .header("x-auth-key", userSyncKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -417,13 +417,13 @@ class KoReaderSyncTest {
         // GET on ADULT chapter by TEEN user -> 403
         mockMvc.perform(get("/koreader/syncs/progress/md5-partial-adult-1")
                         .header("x-auth-user", "kouser")
-                        .header("x-auth-key", userOpdsKey))
+                        .header("x-auth-key", userSyncKey))
                 .andExpect(status().isForbidden());
 
         // ADMIN can still sync ADULT chapter
         mockMvc.perform(put("/koreader/syncs/progress")
                         .header("x-auth-user", "koadmin")
-                        .header("x-auth-key", adminOpdsKey)
+                        .header("x-auth-key", adminSyncKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

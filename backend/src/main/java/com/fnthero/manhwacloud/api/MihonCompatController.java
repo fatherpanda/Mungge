@@ -15,23 +15,19 @@ import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.UserEntity;
 import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.domain.UserRepository;
-import com.fnthero.manhwacloud.security.AuthController;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.security.ContentAccessService.AccessContext;
 import com.fnthero.manhwacloud.security.UserPermissionService;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -57,7 +53,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Komga v1 compatible minimal REST API for Mihon / Tachiyomi clients.
- * Authentication uses per-user OPDS/API key via {@code X-API-Key} header
+ * Authentication uses per-user Mihon key via {@code X-API-Key} header
  * or HTTP Basic auth (password or username field).
  */
 @RestController
@@ -67,7 +63,6 @@ public class MihonCompatController {
     private static final Logger log = LoggerFactory.getLogger(MihonCompatController.class);
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 500;
-    private static final String API_KEY_PATTERN = "[A-Za-z0-9_-]{32}";
 
     private final SeriesRepository seriesRepository;
     private final ChapterRepository chapterRepository;
@@ -332,46 +327,9 @@ public class MihonCompatController {
     }
 
     private UserEntity authenticate(String apiKeyHeader, String authHeader) {
-        UserEntity user = resolveUser(apiKeyHeader, authHeader);
+        UserEntity user = ReaderKeyHeaders.resolve(apiKeyHeader, authHeader, userRepository::findByMihonKeyHash);
         permissionService.requirePermission(user, UserPermission.OPDS_ACCESS);
         return user;
-    }
-
-    private UserEntity resolveUser(String apiKeyHeader, String authHeader) {
-        if (apiKeyHeader != null && !apiKeyHeader.isBlank()) {
-            return lookupByApiKey(apiKeyHeader.trim())
-                    .orElseThrow(MihonCompatController::unauthorized);
-        }
-        if (authHeader != null && authHeader.regionMatches(true, 0, "Basic ", 0, 6)) {
-            String encoded = authHeader.substring(6).trim();
-            String decoded;
-            try {
-                decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
-            } catch (IllegalArgumentException e) {
-                throw unauthorized();
-            }
-            int sep = decoded.indexOf(':');
-            if (sep >= 0) {
-                String usernamePart = decoded.substring(0, sep);
-                String passwordPart = decoded.substring(sep + 1);
-                Optional<UserEntity> byPassword = lookupByApiKey(passwordPart);
-                if (byPassword.isPresent()) {
-                    return byPassword.get();
-                }
-                Optional<UserEntity> byUsername = lookupByApiKey(usernamePart);
-                if (byUsername.isPresent()) {
-                    return byUsername.get();
-                }
-            }
-        }
-        throw unauthorized();
-    }
-
-    private Optional<UserEntity> lookupByApiKey(String candidate) {
-        if (candidate == null || !candidate.matches(API_KEY_PATTERN)) {
-            return Optional.empty();
-        }
-        return userRepository.findByApiKeyHash(AuthController.sha256Hex(candidate));
     }
 
     private AccessContext accessContext(UserEntity user) {
@@ -555,9 +513,6 @@ public class MihonCompatController {
         return MediaType.IMAGE_JPEG;
     }
 
-    private static ResponseStatusException unauthorized() {
-        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid API key");
-    }
 
     private record PageImage(ChapterPageEntity page, byte[] bytes) {}
 

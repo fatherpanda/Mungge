@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -153,6 +154,40 @@ class OpdsV2AndPseTest {
         progress.setTotalPages(2);
         progress.setLastReadAt(Instant.parse("2026-12-20T12:00:00Z").toString());
         readingProgress.save(progress);
+    }
+
+    @Test
+    void headerCatalogHasKeylessLinksAndAuthenticatesEveryResource() throws Exception {
+        mvc.perform(get("/opds")).andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", containsString("Basic")));
+        mvc.perform(get("/opds/v2").header("X-API-Key", noOpdsKey)).andExpect(status().isForbidden());
+        mvc.perform(get("/opds").header("X-API-Key", fullKey))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("/opds/libraries/")));
+        mvc.perform(get("/opds/v2").header("Authorization", "Bearer " + fullKey))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.navigation[0].href").value("/opds/v2/all"));
+        String basic = java.util.Base64.getEncoder().encodeToString(("reader:" + fullKey)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mvc.perform(get("/opds/v2/all").header("Authorization", "Basic " + basic))
+                .andExpect(status().isOk());
+        String chapter = "/opds/chapters/" + publicChapterId;
+        for (String root : new String[]{"/opds", "/opds/v2"}) {
+            mvc.perform(get(root + "/libraries/" + libraryId).header("X-API-Key", fullKey))
+                    .andExpect(status().isOk());
+            String feed = mvc.perform(get(root + "/series/" + publicSeriesId).header("X-API-Key", fullKey))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(feed).contains(chapter + "/pages/{pageNumber}", chapter + "/download")
+                    .doesNotContain(fullKey, "/null/");
+        }
+        mvc.perform(get(chapter + "/pages/1").header("X-API-Key", fullKey))
+                .andExpect(status().isOk()).andExpect(content().bytes(page1Bytes));
+        mvc.perform(get(chapter + "/pages/1").header("X-API-Key", noStreamKey)).andExpect(status().isForbidden());
+        mvc.perform(get(chapter + "/download")).andExpect(status().isUnauthorized());
+        byte[] archive = mvc.perform(get(chapter + "/download").header("X-API-Key", fullKey))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(archive).isNotEmpty();
+        assertThat(users.findById(fullUserId).orElseThrow().getOpdsUrlLastUsed()).isNull();
+        mvc.perform(get("/opds/v2/" + fullKey)).andExpect(status().isOk());
+        assertThat(users.findById(fullUserId).orElseThrow().getOpdsUrlLastUsed()).isNotBlank();
     }
 
     @Test

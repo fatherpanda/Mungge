@@ -36,8 +36,18 @@ public class UserEntity {
     @Column(name = "token_version", nullable = false)
     private int tokenVersion = 0;
 
-    @Column(name = "api_key_hash", unique = true)
+    // Credentials rotate independently. Account updates must never restore a revoked hash.
+    @Column(name = "api_key_hash", unique = true, updatable = false)
     private String apiKeyHash;
+
+    @Column(name = "mihon_key_hash", unique = true, updatable = false)
+    private String mihonKeyHash;
+
+    @Column(name = "koreader_key_hash", unique = true, updatable = false)
+    private String koreaderKeyHash;
+
+    @Column(name = "opds_url_last_used", updatable = false)
+    private String opdsUrlLastUsed;
 
     @Column(name = "max_age_rating", nullable = false)
     private String maxAgeRating = "ADULT";

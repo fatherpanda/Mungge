@@ -16,17 +16,18 @@ import com.fnthero.manhwacloud.domain.SeriesRepository;
 import com.fnthero.manhwacloud.domain.UserEntity;
 import com.fnthero.manhwacloud.domain.UserPermission;
 import com.fnthero.manhwacloud.domain.UserRepository;
-import com.fnthero.manhwacloud.security.AuthController;
 import com.fnthero.manhwacloud.security.AuthenticatedUser;
 import com.fnthero.manhwacloud.security.ContentAccessService;
 import com.fnthero.manhwacloud.security.ContentAccessService.AccessContext;
 import com.fnthero.manhwacloud.security.UserPermissionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -45,7 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
-@RequestMapping("/opds/{key}")
+@RequestMapping({"/opds", "/opds/{key}"})
 public class OpdsController {
 
     private static final String NAVIGATION = "application/atom+xml;profile=opds-catalog;kind=navigation";
@@ -61,6 +62,8 @@ public class OpdsController {
     private final ChapterRepository chapters;
     private final ChapterPageRepository chapterPages;
     private final ReadingProgressRepository readingProgress;
+    private final HttpServletRequest request;
+    private final HttpServletResponse response;
     private final UserRepository users;
     private final ContentAccessService access;
     private final UserPermissionService permissions;
@@ -71,7 +74,8 @@ public class OpdsController {
 
     public OpdsController(LibraryRepository libraries, SeriesRepository series, ChapterRepository chapters,
             ChapterPageRepository chapterPages, ReadingProgressRepository readingProgress,
-            UserRepository users, ContentAccessService access, UserPermissionService permissions,
+            HttpServletRequest request, HttpServletResponse response, UserRepository users,
+            ContentAccessService access, UserPermissionService permissions,
             AppProperties properties, ChapterDownloadController downloads,
             ChapterCacheResolver cacheResolver, ArchiveReaderFactory archiveReaderFactory) {
         this.libraries = libraries;
@@ -79,6 +83,8 @@ public class OpdsController {
         this.chapters = chapters;
         this.chapterPages = chapterPages;
         this.readingProgress = readingProgress;
+        this.request = request;
+        this.response = response;
         this.users = users;
         this.access = access;
         this.permissions = permissions;
@@ -89,7 +95,7 @@ public class OpdsController {
     }
 
     @GetMapping({"", "/"})
-    public ResponseEntity<String> catalog(@PathVariable String key, @RequestParam(defaultValue = "0") int page) {
+    public ResponseEntity<String> catalog(@PathVariable(required = false) String key, @RequestParam(defaultValue = "0") int page) {
         AccessContext context = context(key);
         String path = root(key);
         List<String> entries = libraries.findAll().stream()
@@ -102,7 +108,7 @@ public class OpdsController {
     }
 
     @GetMapping("/libraries/{id}")
-    public ResponseEntity<String> library(@PathVariable String key, @PathVariable long id,
+    public ResponseEntity<String> library(@PathVariable(required = false) String key, @PathVariable long id,
             @RequestParam(defaultValue = "0") int page) {
         AccessContext context = context(key);
         LibraryEntity library = libraries.findById(id).filter(item -> context.canAccessLibrary(item.getId()))
@@ -118,7 +124,7 @@ public class OpdsController {
     }
 
     @GetMapping("/series/{id}")
-    public ResponseEntity<String> series(@PathVariable String key, @PathVariable long id,
+    public ResponseEntity<String> series(@PathVariable(required = false) String key, @PathVariable long id,
             @RequestParam(defaultValue = "0") int page) {
         UserEntity user = resolveUser(key);
         permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
@@ -146,7 +152,7 @@ public class OpdsController {
      * {@code <= 0} with {@code 404}.
      */
     @GetMapping("/chapters/{id}/pages/{pageNum}")
-    public ResponseEntity<byte[]> streamPage(@PathVariable String key, @PathVariable long id,
+    public ResponseEntity<byte[]> streamPage(@PathVariable(required = false) String key, @PathVariable long id,
             @PathVariable int pageNum) {
         UserEntity user = resolveUser(key);
         permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
@@ -177,7 +183,7 @@ public class OpdsController {
     private record PagePayload(String entryName, byte[] bytes) {}
 
     @GetMapping("/chapters/{id}/download")
-    public void download(@PathVariable String key, @PathVariable long id, HttpServletResponse response) throws IOException {
+    public void download(@PathVariable(required = false) String key, @PathVariable long id, HttpServletResponse response) throws IOException {
         UserEntity user = resolveUser(key);
         permissions.requirePermission(user, UserPermission.OPDS_ACCESS);
         permissions.requirePermission(user, UserPermission.FILE_DOWNLOAD);
@@ -186,12 +192,12 @@ public class OpdsController {
     }
 
     @GetMapping("/series/{id}/cover")
-    public ResponseEntity<FileSystemResource> seriesCover(@PathVariable String key, @PathVariable long id) throws IOException {
+    public ResponseEntity<FileSystemResource> seriesCover(@PathVariable(required = false) String key, @PathVariable long id) throws IOException {
         return cover(accessibleSeries(context(key), id).getCoverPath());
     }
 
     @GetMapping("/chapters/{id}/cover")
-    public ResponseEntity<FileSystemResource> chapterCover(@PathVariable String key, @PathVariable long id) throws IOException {
+    public ResponseEntity<FileSystemResource> chapterCover(@PathVariable(required = false) String key, @PathVariable long id) throws IOException {
         return cover(accessibleChapter(context(key), id).getCoverPath());
     }
 
@@ -202,11 +208,23 @@ public class OpdsController {
     }
 
     UserEntity resolveUser(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{32}")) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key");
+        if (key == null) {
+            try {
+                return ReaderKeyHeaders.resolve(request.getHeader("X-API-Key"), request.getHeader("Authorization"),
+                        users::findByApiKeyHash);
+            } catch (ResponseStatusException ex) {
+                response.setHeader("WWW-Authenticate", "Basic realm=\"Mungge OPDS\"");
+                throw ex;
+            }
         }
-        return users.findByApiKeyHash(AuthController.sha256Hex(key))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid catalog key"));
+        UserEntity user = ReaderKeyHeaders.lookup(key, users::findByApiKeyHash)
+                .orElseThrow(ReaderKeyHeaders::unauthorized);
+        // Limit writes while a client is streaming pages. Rotation clears the usage marker.
+        String minute = Instant.now().truncatedTo(ChronoUnit.MINUTES).toString();
+        if (!minute.equals(user.getOpdsUrlLastUsed())) {
+            users.recordUrlAccess(user.getId(), user.getApiKeyHash(), minute);
+        }
+        return user;
     }
 
     AccessContext accessContext(UserEntity user) {
@@ -342,8 +360,8 @@ public class OpdsController {
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private static String root(String key) {
-        return "/opds/" + key;
+    static String root(String key) {
+        return key == null ? "/opds" : "/opds/" + key;
     }
 
     static ResponseStatusException notFound() {

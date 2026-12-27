@@ -355,6 +355,10 @@ onMounted(() => {
             </td>
             <td class="px-4 py-3 text-[var(--muted-foreground)]">
               {{ user.hasApiKey ? t('users.issued') : t('users.notIssued') }}
+              <span v-if="user.opdsUrlLastUsed" class="block text-[var(--warning-foreground)]">
+                {{ t('users.urlLastUsed', { time: new Date(user.opdsUrlLastUsed).toLocaleString() }) }}
+              </span>
+              <span v-else-if="user.hasApiKey" class="block">{{ t('users.noUrlHistory') }}</span>
             </td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1.5">

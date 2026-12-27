@@ -169,6 +169,10 @@ export interface User {
   role: UserRole
   maxAgeRating: AgeRating
   hasApiKey?: boolean
+  hasMihonKey?: boolean
+  hasKoreaderKey?: boolean
+  sharedLegacyKey?: boolean
+  opdsUrlLastUsed?: string | null
   defaultLibraryView: LibraryViewMode
 }
 

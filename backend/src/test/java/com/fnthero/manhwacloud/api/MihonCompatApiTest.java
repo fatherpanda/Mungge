@@ -154,8 +154,8 @@ class MihonCompatApiTest {
         Cookie userCookie = extractCookie(loginResult, JwtTokenService.AUTH_COOKIE_NAME);
         Cookie userXsrf = fetchXsrf(userCookie);
 
-        userApiKey = issueOpdsKey(userCookie, userXsrf);
-        adminApiKey = issueOpdsKey(adminCookie, adminXsrf);
+        userApiKey = issueMihonKey(userCookie, userXsrf);
+        adminApiKey = issueMihonKey(adminCookie, adminXsrf);
 
         LibraryEntity library = new LibraryEntity();
         library.setName("Mihon Library");
@@ -395,8 +395,8 @@ class MihonCompatApiTest {
                 .andExpect(status().isOk());
     }
 
-    private String issueOpdsKey(Cookie cookie, Cookie xsrf) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/opds-key")
+    private String issueMihonKey(Cookie cookie, Cookie xsrf) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/keys/MIHON")
                         .cookie(cookie, xsrf)
                         .header("X-XSRF-TOKEN", xsrf.getValue()))
                 .andExpect(status().isOk())
