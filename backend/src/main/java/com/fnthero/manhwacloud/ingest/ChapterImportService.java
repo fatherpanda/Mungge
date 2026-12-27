@@ -43,7 +43,9 @@ import java.sql.SQLException;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -84,6 +86,7 @@ public class ChapterImportService {
     private final PageThumbnailService thumbnails;
     private final AppProperties properties;
     private final JdbcTemplate jdbc;
+    private final ReadingRecordTransfer records;
     private final TransactionTemplate transaction;
     private final Striped<Lock> imports = Striped.lock(128);
 
@@ -106,6 +109,7 @@ public class ChapterImportService {
         this.thumbnails = thumbnails;
         this.properties = properties;
         this.jdbc = jdbc;
+        this.records = new ReadingRecordTransfer(jdbc);
         this.transaction = transaction;
     }
 
@@ -173,6 +177,7 @@ public class ChapterImportService {
                 String checksum = IngestWorkerService.computeSha256(incoming);
                 ChapterEntity old = target(seriesId, job.action(), job.targetChapterId());
                 ensureVersion(job, old);
+                jdbc.update("DELETE FROM import_page_matches WHERE import_id=?", id.toString());
                 String layout = switch (job.action()) {
                     case ADD -> null;
                     case RELINK -> {
@@ -181,7 +186,7 @@ public class ChapterImportService {
                         }
                         yield "SAME";
                     }
-                    case REPLACE -> comparePages(old, incoming, reader, images, checksum);
+                    case REPLACE -> comparePages(id, old, incoming, reader, images, checksum);
                 };
                 jdbc.update("""
                         UPDATE chapter_imports SET status='READY', checksum=?, new_pages=?, old_pages=?,
@@ -210,8 +215,8 @@ public class ChapterImportService {
             if (job.checksum() == null) {
                 throw conflict("Analyze the archive before registering it");
             }
-            if (job.action() == Action.REPLACE && !"SAME".equals(job.pageLayout()) && !request.confirmPageReset()) {
-                throw conflict("Confirm the reading position and bookmark reset");
+            if (job.impact() != null && job.impact().requiresConfirmation() && !request.confirmPageReset()) {
+                throw conflict("Confirm archiving unmatched reading records");
             }
             SeriesEntity item = requireSeries(seriesId);
             LibraryEntity library = persistence.getLibrary(item.getLibraryId());
@@ -254,7 +259,7 @@ public class ChapterImportService {
             }
             ArchiveReader reader = archives.getReader(incoming);
             List<ArchiveEntryInfo> images = requireImages(reader, incoming);
-            boolean reset = job.action() == Action.REPLACE && !"SAME".equals(job.pageLayout());
+            boolean transfer = job.action() == Action.REPLACE && !"SAME".equals(job.pageLayout());
             StorageType type = StorageType.valueOf(old == null ? library.getDefaultStorageType() : old.getStorageType());
             StorageProvider provider = storage.getProvider(type);
             String object = type == StorageType.GDRIVE_ENC ? UUID.randomUUID() + ".enc" : null;
@@ -285,7 +290,7 @@ public class ChapterImportService {
                             throw conflict("The existing original became available");
                         }
                         transaction.executeWithoutResult(ignored -> {
-                            save(job, request, finalName, saved, images, cover, reset, originalSize);
+                            save(job, request, finalName, saved, images, cover, transfer, originalSize);
                             jdbc.update("DELETE FROM chapter_import_cleanup WHERE id=?", cleanupId);
                         });
                         uploaded = null;
@@ -319,7 +324,7 @@ public class ChapterImportService {
     }
 
     private void save(Job job, Commit request, String filename, UploadResult upload, List<ArchiveEntryInfo> images,
-            String cover, boolean reset, long originalSize) {
+            String cover, boolean transfer, long originalSize) {
         SeriesEntity item = requireSeries(job.seriesId());
         ChapterEntity chapter = target(job.seriesId(), job.action(), job.targetChapterId());
         ensureVersion(job, chapter);
@@ -395,10 +400,8 @@ public class ChapterImportService {
             item.setTotalPages(Math.max(0, item.getTotalPages() - previousPages + images.size()));
             series.save(item);
         }
-        if (reset) {
-            jdbc.update("UPDATE reading_progress SET current_page=0, total_pages=? WHERE chapter_id=?",
-                    images.size(), chapterId);
-            jdbc.update("DELETE FROM page_bookmarks WHERE chapter_id=?", chapterId);
+        if (transfer) {
+            records.apply(job, request.confirmPageReset());
         }
         finish(job, chapterId);
     }
@@ -426,7 +429,7 @@ public class ChapterImportService {
     public void expireStaging() {
         long deadline = now() - STAGING_TTL.toMillis();
         List<Job> expired = jdbc.query("SELECT * FROM chapter_imports WHERE updated_at < ? AND status != 'DONE'",
-                ChapterImportService::map, deadline);
+                this::map, deadline);
         for (Job job : expired) {
             Lock lock = imports.get(job.id());
             if (!lock.tryLock()) continue;
@@ -486,31 +489,48 @@ public class ChapterImportService {
         return new Suggestion(name, volume == null ? 0.0 : volume, chapter);
     }
 
-    private String comparePages(ChapterEntity old, Path incoming, ArchiveReader reader,
+    private String comparePages(UUID id, ChapterEntity old, Path incoming, ArchiveReader reader,
             List<ArchiveEntryInfo> images, String checksum) throws IOException {
         if (old.getOriginalChecksum().equals(checksum)) return "SAME";
-        List<byte[]> fingerprint = fingerprint(incoming, reader, images);
-        if (images.size() != old.getTotalPages()) return "DIFFERENT";
+        List<String> next = fingerprint(incoming, reader, images);
+        List<String> current;
         try {
-            return cache.withCachedChapter(old.getId(), path -> {
-                ArchiveReader existing = archives.getReader(path);
-                List<ArchiveEntryInfo> oldImages = pages.findByChapterIdOrderByPageNumberAsc(old.getId()).stream()
-                        .map(page -> new ArchiveEntryInfo(page.getEntryName(), 0)).toList();
-                if (oldImages.size() != fingerprint.size()) return "DIFFERENT";
-                List<byte[]> current = fingerprint(path, existing, oldImages);
-                for (int i = 0; i < current.size(); i++) {
-                    if (!Arrays.equals(current.get(i), fingerprint.get(i))) return "DIFFERENT";
+            current = cache.withCachedChapter(old.getId(), path -> {
+                var entries = pages.findByChapterIdOrderByPageNumberAsc(old.getId());
+                List<ArchiveEntryInfo> oldImages = new ArrayList<>();
+                for (var page : entries) {
+                    if (page.getPageNumber() != oldImages.size() + 1) throw new IOException("Missing page");
+                    oldImages.add(new ArchiveEntryInfo(page.getEntryName(), 0));
                 }
-                return "SAME";
+                return fingerprint(path, archives.getReader(path), oldImages);
             });
         } catch (IOException | RuntimeException ex) {
             return "UNKNOWN";
         }
+        if (current.size() != old.getTotalPages()) return "UNKNOWN";
+        if (current.equals(next)) return "SAME";
+        Map<String, Integer> before = uniquePages(current);
+        Map<String, Integer> after = uniquePages(next);
+        List<Object[]> matches = new ArrayList<>();
+        before.forEach((hash, page) -> {
+            int destination = after.getOrDefault(hash, 0);
+            if (page > 0 && destination > 0) matches.add(new Object[]{id.toString(), page, destination});
+        });
+        jdbc.batchUpdate("INSERT INTO import_page_matches(import_id, old_page, new_page) VALUES(?,?,?)", matches);
+        return "DIFFERENT";
     }
 
-    private static List<byte[]> fingerprint(Path path, ArchiveReader reader, List<ArchiveEntryInfo> images)
+    private static Map<String, Integer> uniquePages(List<String> hashes) {
+        Map<String, Integer> pages = new HashMap<>();
+        for (int i = 0; i < hashes.size(); i++) {
+            pages.merge(hashes.get(i), i + 1, (first, duplicate) -> 0);
+        }
+        return pages;
+    }
+
+    private static List<String> fingerprint(Path path, ArchiveReader reader, List<ArchiveEntryInfo> images)
             throws IOException {
-        List<byte[]> result = new ArrayList<>(images.size());
+        List<String> result = new ArrayList<>(images.size());
         for (ArchiveEntryInfo image : images) {
             MessageDigest digest;
             try {
@@ -519,7 +539,7 @@ public class ChapterImportService {
                 throw new IllegalStateException(ex);
             }
             reader.extractEntry(path, image.entryName(), new DigestOutputStream(OutputStream.nullOutputStream(), digest));
-            result.add(digest.digest());
+            result.add(HexFormat.of().formatHex(digest.digest()));
         }
         return result;
     }
@@ -552,16 +572,20 @@ public class ChapterImportService {
     }
 
     private List<Job> lookup(UUID id) {
-        return jdbc.query("SELECT * FROM chapter_imports WHERE id=?", ChapterImportService::map, id.toString());
+        return transaction.execute(ignored ->
+                jdbc.query("SELECT * FROM chapter_imports WHERE id=?", this::map, id.toString()));
     }
 
-    private static Job map(ResultSet row, int index) throws SQLException {
+    private Job map(ResultSet row, int index) throws SQLException {
         return new Job(UUID.fromString(row.getString("id")), row.getLong("series_id"), row.getLong("user_id"),
                 row.getString("original_filename"), Action.valueOf(row.getString("action")),
                 nullableLong(row, "target_chapter_id"), nullableLong(row, "target_version"), row.getString("status"),
                 row.getString("checksum"), nullableInt(row, "new_pages"), nullableInt(row, "old_pages"),
                 row.getString("page_layout"), nullableDouble(row, "suggested_volume"),
-                nullableDouble(row, "suggested_chapter"), nullableLong(row, "result_chapter_id"), row.getString("error"));
+                nullableDouble(row, "suggested_chapter"), nullableLong(row, "result_chapter_id"), row.getString("error"),
+                "REPLACE".equals(row.getString("action")) && "READY".equals(row.getString("status"))
+                        ? records.impact(row.getString("id"), row.getLong("target_chapter_id"), row.getString("page_layout"))
+                        : null);
     }
 
     private static Long nullableLong(ResultSet row, String column) throws SQLException {
@@ -721,5 +745,10 @@ public class ChapterImportService {
     public record Commit(String filename, Double volumeNumber, Double chapterNumber, boolean confirmPageReset) {}
     public record Job(UUID id, long seriesId, long userId, String originalFilename, Action action, Long targetChapterId,
             Long targetVersion, String status, String checksum, Integer newPages, Integer oldPages, String pageLayout,
-            Double suggestedVolume, Double suggestedChapter, Long resultChapterId, String error) {}
+            Double suggestedVolume, Double suggestedChapter, Long resultChapterId, String error, Impact impact) {}
+    public record Impact(int movedPositions, int movedBookmarks, int archivedPositions, int archivedBookmarks) {
+        public boolean requiresConfirmation() {
+            return archivedPositions + archivedBookmarks > 0;
+        }
+    }
 }

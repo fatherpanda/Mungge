@@ -121,7 +121,10 @@ public class ChapterController {
                         .map(ApiDtos.ReadingProgressDto::from)
                         .orElse(null)
                 : null;
-        return ApiDtos.ChapterDto.from(chapter, progressDto, userId > 0 ? readingProgressRevisions.get(userId, id) : null);
+        int archived = chapter.getContentVersion() > 1
+                ? progressRepository.archivedCount(userId, id, chapter.getContentVersion() - 1) : 0;
+        return ApiDtos.ChapterDto.from(chapter, progressDto,
+                userId > 0 ? readingProgressRevisions.get(userId, id) : null, archived);
     }
 
     @PutMapping("/api/chapters/{id}/pin")

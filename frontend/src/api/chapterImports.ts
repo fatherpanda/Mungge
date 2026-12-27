@@ -13,6 +13,12 @@ export interface ChapterImportJob {
   status: 'STAGED' | 'READY' | 'DONE' | 'FAILED'
   newPages: number | null
   oldPages: number | null
+  impact: {
+    movedPositions: number
+    movedBookmarks: number
+    archivedPositions: number
+    archivedBookmarks: number
+  } | null
   pageLayout: 'SAME' | 'DIFFERENT' | 'UNKNOWN' | null
   suggestedVolume: number | null
   suggestedChapter: number | null

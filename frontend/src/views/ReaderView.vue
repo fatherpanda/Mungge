@@ -1430,6 +1430,9 @@ async function initializeChapter(preserveAdoptedProgress = false): Promise<void>
     }
     if (signal.aborted) return
 
+    const archived = readerStore.currentChapter?.archivedRecordCount
+    if (archived) showToast(t('imports.readerArchive', { count: archived }))
+
     const shouldPrompt = pendingNextChapterPrompt.value
     pendingNextChapterPrompt.value = false
     const savedPage = readerStore.currentChapter?.progress?.currentPage ?? 1

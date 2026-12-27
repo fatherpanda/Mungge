@@ -152,17 +152,24 @@ class CatalogAndChapterImportTest {
         commit(repack, "Example 02화.zip", false, 200);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM page_bookmarks WHERE chapter_id=?", Integer.class, id)).isEqualTo(1);
 
-        String replacement = stage(imports, "REPLACE", id, archive("01.png", 0xAA0000));
+        verifyRecordTransfers(imports, id);
+        String replacement = stage(imports, "REPLACE", id, pages(0xAABBCC, 0xAABBCC));
+        mvc.perform(get(replacement).cookie(session)).andExpect(jsonPath("$.impact.archivedPositions").value(1))
+                .andExpect(jsonPath("$.impact.archivedBookmarks").value(2));
         commit(replacement, "Example 02화.zip", false, 409);
         commit(replacement, "Example 02화.zip", true, 200);
         mvc.perform(get("/api/chapters/" + id).cookie(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.contentVersion").value(3))
+                .andExpect(jsonPath("$.contentVersion").value(6))
+                .andExpect(jsonPath("$.archivedRecordCount").value(3))
                 .andExpect(jsonPath("$.progress.isCompleted").value(true))
                 .andExpect(jsonPath("$.progress.currentPage").value(0));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM page_bookmarks WHERE chapter_id=?", Integer.class, id)).isZero();
         mvc.perform(auth(put("/api/chapters/" + id + "/progress")).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPage\":1,\"totalPages\":1,\"contentVersion\":2}"))
                 .andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("SELECT label FROM archived_reading_records WHERE chapter_id=? AND label IS NOT NULL",
+                String.class, id)).isEqualTo("end");
 
         mvc.perform(auth(put("/api/reader-settings")).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("scopeType", "SERIES", "scopeId", seriesId,
@@ -193,6 +200,45 @@ class CatalogAndChapterImportTest {
         mvc.perform(get(restricted + "/series/" + seriesId)).andExpect(status().isNotFound());
         mvc.perform(get(restricted + "/chapters/" + id + "/cover")).andExpect(status().isNotFound());
         mvc.perform(get(restricted + "/chapters/" + id + "/download")).andExpect(status().isNotFound());
+    }
+
+    private void verifyRecordTransfers(String imports, long id) throws Exception {
+        String name = "Example 02화.zip";
+        int original = 0xAABBCC;
+        String cover = stage(imports, "REPLACE", id, pages(1, original, 2));
+        mvc.perform(get(cover).cookie(session)).andExpect(jsonPath("$.impact.movedPositions").value(1))
+                .andExpect(jsonPath("$.impact.movedBookmarks").value(1))
+                .andExpect(jsonPath("$.impact.archivedBookmarks").value(0));
+        commit(cover, name, false, 200);
+        assertPage(id, 2);
+        jdbc.update("INSERT INTO page_bookmarks(user_id, chapter_id, page_number, label) "
+                + "SELECT user_id,chapter_id,3,'end' FROM reading_progress WHERE chapter_id=?", id);
+        commit(stage(imports, "REPLACE", id, pages(2, 1, original)), name, false, 200);
+        assertThat(jdbc.queryForObject("SELECT page_number FROM page_bookmarks WHERE chapter_id=? AND label='end'",
+                Integer.class, id)).isEqualTo(1);
+        commit(stage(imports, "REPLACE", id, pages(2, original)), name, false, 200);
+        assertThat(jdbc.queryForObject("SELECT page_number FROM page_bookmarks WHERE chapter_id=? AND label IS NULL",
+                Integer.class, id)).isEqualTo(2);
+    }
+
+    private void assertPage(long id, int expected) {
+        assertThat(jdbc.queryForObject("SELECT current_page FROM reading_progress WHERE chapter_id=?", Integer.class, id))
+                .isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT page_number FROM page_bookmarks WHERE chapter_id=?", Integer.class, id))
+                .isEqualTo(expected);
+    }
+
+    private static byte[] pages(int... colors) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ZipOutputStream(bytes)) {
+            for (int i = 0; i < colors.length; i++) {
+                var image = new BufferedImage(10, 20, BufferedImage.TYPE_INT_RGB);
+                image.setRGB(2, 3, colors[i]);
+                output.putNextEntry(new ZipEntry(i + ".png"));
+                ImageIO.write(image, "png", output);
+            }
+        }
+        return bytes.toByteArray();
     }
 
     private void verifyDriveDownload(String catalog) throws Exception {

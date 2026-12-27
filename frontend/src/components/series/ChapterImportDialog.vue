@@ -50,7 +50,8 @@ const startNumber = ref<number | ''>('')
 const confirmReset = ref(false)
 const finished = computed(() => rows.value.length > 0 && rows.value.every((row) => row.state === 'done'))
 const resetRequired = computed(() => props.action === 'REPLACE' && rows.value.some((row) =>
-  row.job?.status === 'READY' && row.job.pageLayout !== 'SAME'))
+  row.job?.status === 'READY' && row.job.impact &&
+  row.job.impact.archivedPositions + row.job.impact.archivedBookmarks > 0))
 const completedUploads = computed(() => rows.value.filter(row => row.job !== undefined).length)
 const titleKey = computed(() => props.action === 'ADD' ? 'imports.add' : props.action === 'RELINK'
   ? 'imports.relink' : 'imports.replace')
@@ -200,6 +201,10 @@ async function register(): Promise<void> {
       } catch (cause) {
         row.error = extractApiErrorMessage(cause, t('imports.failed'))
         row.state = 'pending'
+        if (props.action === 'REPLACE') {
+          confirmReset.value = false
+          row.job = await analyzeChapterImport(props.seriesId, row.id).catch(() => row.job)
+        }
       }
     }
   } finally {
@@ -264,6 +269,9 @@ function drop(event: DragEvent): void {
         </p>
         <p v-if="row.job?.newPages != null && row.job.oldPages != null" class="text-sm">
           {{ t('imports.pageCounts', { before: row.job.oldPages, after: row.job.newPages }) }}
+        </p>
+        <p v-if="row.job?.impact" class="mt-1 text-sm text-[var(--muted-foreground)]">
+          {{ t('imports.transferImpact', row.job.impact) }}
         </p>
         <p v-if="conflict(row)" class="text-sm text-[var(--danger-foreground)]">{{ t('imports.conflict') }}</p>
         <p v-if="row.error" role="alert" class="text-sm text-[var(--danger-foreground)]">{{ row.error }}</p>

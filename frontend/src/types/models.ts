@@ -91,6 +91,7 @@ export interface Chapter {
   updatedAt: string
   firstPageSingle?: boolean | null
   contentVersion?: number
+  archivedRecordCount?: number
   progressRevision?: number | null
   progress?: ReadingProgress | null
 }
